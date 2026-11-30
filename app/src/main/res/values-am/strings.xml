@@ -22,6 +22,9 @@
     </plurals>
     <string name="ime_delete_words">ቃላት አጥፋ፦ %d</string>
     <string name="emoji_no_recents">የተጠቀሙባቸው ኢሞጂዎች እዚህ ይታያሉ</string>
+    <string name="emoji_search_hint">ኢሞጂ ለመፈለግ ቃል ይጻፉ</string>
+    <string name="emoji_no_results">ኢሞጂ አልተገኘም</string>
+    <string name="emoji_search_space">ክፍተት</string>
     <string name="clipboard_title">ቅንጥብ ሰሌዳ</string>
     <string name="clipboard_empty">የገለበጡት ጽሑፍ ለ24 ሰዓት እዚህ ይቆያል። ለማቆየት ይሰኩት።</string>
     <string name="clipboard_off">የቅንጥብ ሰሌዳ ታሪክ ጠፍቷል</string>
