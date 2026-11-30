@@ -23,6 +23,9 @@
     </plurals>
     <string name="ime_delete_words">Delete words: %d</string>
     <string name="emoji_no_recents">Emojis you use will show here</string>
+    <string name="emoji_search_hint">Type a word to find an emoji</string>
+    <string name="emoji_no_results">No emoji found</string>
+    <string name="emoji_search_space">Space</string>
     <string name="clipboard_title">Clipboard</string>
     <string name="clipboard_empty">Copied text shows here for 24 hours. Pin items to keep them.</string>
     <string name="clipboard_off">Clipboard history is off</string>

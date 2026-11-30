@@ -69,6 +69,9 @@ class EngineHost(
     fun emojiCategories(): List<app.hohe.keyboard.ime.panels.EmojiCategory> =
         EngineLoader.emojiCategories(context) ?: FallbackEmoji.CATEGORIES
 
+    /** Every emoji the panel can search, with names. Empty if the emoji data is unusable. */
+    fun emojiEntries(): List<app.hohe.keyboard.english.emoji.EmojiEntry> = EngineLoader.emojiEntries(context)
+
     fun shutdown() {
         thread.quitSafely()
     }

@@ -8,6 +8,7 @@ import app.hohe.keyboard.core.engine.EnglishEngine
 import app.hohe.keyboard.english.HoheEnglishEngine
 import app.hohe.keyboard.english.emoji.EmojiCatalog
 import app.hohe.keyboard.english.emoji.EmojiData
+import app.hohe.keyboard.english.emoji.EmojiEntry
 import app.hohe.keyboard.english.emoji.HoheEmojiSuggester
 import app.hohe.keyboard.ime.panels.EmojiCategory
 import java.io.FileInputStream
@@ -50,6 +51,9 @@ object EngineLoader {
     fun loadEnglish(context: Context): EnglishEngine? = HoheEnglishEngine.load(mapAsset(context, EN_DICT))
 
     fun loadEmoji(context: Context): EmojiSuggester? = HoheEmojiSuggester(emoji(context))
+
+    /** Every emoji the running OS can draw, with its CLDR name, for the panel search. Empty if unusable. */
+    fun emojiEntries(context: Context): List<EmojiEntry> = EmojiCatalog(emoji(context)).categories(maxEmojiVersion()).flatMap { it.entries }
 
     /** Panel categories limited to emoji the running OS can draw. Null if the data is unusable. */
     fun emojiCategories(context: Context): List<EmojiCategory>? {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,8 +52,12 @@ import app.hohe.keyboard.core.settings.TypingLanguage
 import app.hohe.keyboard.core.theme.KeyboardTheme
 import app.hohe.keyboard.data.ClipItem
 import app.hohe.keyboard.data.PersonalDataStore
+import app.hohe.keyboard.english.emoji.EmojiEntry
+import app.hohe.keyboard.english.emoji.EmojiSearch
 import app.hohe.keyboard.ime.EngineHost
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PanelCallbacks(
     val onText: (String, Boolean) -> Unit,
@@ -134,9 +141,20 @@ private fun EmojiPanel(
     cb: PanelCallbacks,
 ) {
     val recents by personal.emojiRecents.collectAsState()
-    val categories = remember { engines.emojiCategories() }
-    var selected by remember { mutableIntStateOf(if (recents.isEmpty()) 1 else 0) }
-    val tabs = listOf(EmojiCategory("recent", "🕘", recents)) + categories
+    // Loaded off the UI thread: the first open parses the bundled emoji data.
+    val data by produceState<EmojiPanelData?>(null, engines) {
+        value =
+            withContext(Dispatchers.Default) {
+                EmojiPanelData(engines.emojiCategories(), engines.emojiEntries())
+            }
+    }
+    val names = remember(data) { data?.entries.orEmpty().associate { it.emoji to it.nameEn } }
+    var query by remember { mutableStateOf("") }
+    val searchTab = EmojiCategory(SEARCH_TAB, "🔍", emptyList())
+    val tabs = listOf(searchTab, EmojiCategory("recent", "🕘", recents)) + data?.categories.orEmpty()
+    // Index 0 is search, 1 is recents, categories start at 2. Open on recents when there are some.
+    var selected by remember { mutableIntStateOf(if (recents.isEmpty()) 2 else 1) }
+    val onSearch = tabs.getOrNull(selected)?.id == SEARCH_TAB
     Column(Modifier.fillMaxSize()) {
         LazyRow(Modifier.fillMaxWidth().height(48.dp)) {
             itemsIndexed(tabs) { i, cat ->
@@ -160,22 +178,101 @@ private fun EmojiPanel(
                 }
             }
         }
-        val list = tabs.getOrNull(selected)?.emojis.orEmpty()
+        if (onSearch) {
+            Text(
+                if (query.isEmpty()) stringResource(R.string.emoji_search_hint) else query,
+                color = theme.text.c(),
+                fontSize = 15.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            EmojiSearchKeys(theme) { key ->
+                query =
+                    when (key) {
+                        "⌫" -> query.dropLast(1)
+                        "␣" -> if (query.isEmpty() || query.endsWith(" ")) query else "$query "
+                        else -> query + key
+                    }
+            }
+        }
+        val list =
+            if (onSearch) {
+                if (query.isBlank()) emptyList() else EmojiSearch.search(data?.entries.orEmpty(), query)
+            } else {
+                tabs.getOrNull(selected)?.emojis.orEmpty()
+            }
+        val emptyText =
+            when {
+                data == null -> null
+                onSearch && query.isNotBlank() -> R.string.emoji_no_results
+                onSearch -> R.string.emoji_search_hint
+                else -> R.string.emoji_no_recents
+            }
         if (list.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.emoji_no_recents), color = theme.hint.c(), fontSize = 14.sp)
+                if (emptyText != null) {
+                    Text(stringResource(emptyText), color = theme.hint.c(), fontSize = 14.sp)
+                }
             }
         } else {
             LazyVerticalGrid(GridCells.Fixed(8), Modifier.weight(1f).fillMaxWidth()) {
                 items(list) { e ->
                     Box(
-                        Modifier.height(48.dp).clickable { cb.onText(e, true) },
+                        Modifier
+                            .height(48.dp)
+                            .clickable { cb.onText(e, true) }
+                            .semantics { contentDescription = names[e] ?: e },
                         contentAlignment = Alignment.Center,
                     ) { Text(e, fontSize = 24.sp) }
                 }
             }
         }
         PanelFooter(theme, cb, showSpace = true)
+    }
+}
+
+private const val SEARCH_TAB = "search"
+
+private class EmojiPanelData(
+    val categories: List<EmojiCategory>,
+    val entries: List<EmojiEntry>,
+)
+
+/** Letter keys for the emoji search, typed in-panel because the app field never gets our keys. */
+@Composable
+private fun EmojiSearchKeys(
+    theme: KeyboardTheme,
+    onKey: (String) -> Unit,
+) {
+    val keys = ('a'..'z').map { it.toString() } + listOf("⌫", "␣")
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        keys.chunked(7).forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().height(32.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                row.forEach { k ->
+                    val label =
+                        when (k) {
+                            "⌫" -> stringResource(R.string.key_delete)
+                            "␣" -> stringResource(R.string.emoji_search_space)
+                            else -> k
+                        }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(theme.key.c(), RoundedCornerShape(6.dp))
+                            .clickable { onKey(k) }
+                            .semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(k, color = theme.text.c(), fontSize = 15.sp) }
+                }
+                repeat(7 - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
