@@ -15,6 +15,7 @@ import app.hohe.keyboard.core.field.SuggestMode
 import app.hohe.keyboard.core.input.ShiftState
 import app.hohe.keyboard.core.layout.KeyCodes
 import app.hohe.keyboard.core.layout.KeyboardPage
+import app.hohe.keyboard.core.layout.LayoutFactory
 import app.hohe.keyboard.core.settings.KeyboardSettings
 import app.hohe.keyboard.core.settings.TypingLanguage
 import app.hohe.keyboard.core.time.FakeClock
@@ -474,6 +475,14 @@ class InputControllerTest {
         c.type("selam")
         c.onKey(','.code)
         assertEquals("ሰላም, ", editor.text.toString())
+    }
+
+    @Test
+    fun ethiopicFullStopKeyCommitsWordAndAutoSpaces() {
+        val c = controller()
+        c.type("selam")
+        c.onKey(LayoutFactory.ETHIOPIC_FULL_STOP.codePointAt(0))
+        assertEquals("ሰላም። ", editor.text.toString())
     }
 
     @Test

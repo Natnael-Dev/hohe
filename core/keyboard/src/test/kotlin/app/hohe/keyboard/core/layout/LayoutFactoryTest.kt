@@ -5,6 +5,7 @@ import app.hohe.keyboard.core.settings.KeyboardSettings
 import app.hohe.keyboard.core.settings.TypingLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LayoutFactoryTest {
@@ -13,16 +14,30 @@ class LayoutFactoryTest {
     private fun Layout.keyByCode(code: Int) = rows.flatMap { it.keys }.firstOrNull { it.code == code }
 
     @Test
-    fun amharicPeriodOffersEthiopicFullStopFirst() {
+    fun amharicFullStopKeyTypesEthiopicFullStopAndOffersEthiopicPunctuation() {
         val l = LayoutFactory.build(KeyboardPage.LETTERS, text, KeyboardSettings(), TypingLanguage.AMHARIC)
-        val period = l.keyByCode('.'.code)!!
-        assertEquals("።", period.moreKeys.first().label)
-        assertEquals(8, period.moreKeysColumns)
+        assertNull(l.keyByCode('.'.code))
+        val stop = l.keyByCode(0x1362)!!
+        assertEquals("።", stop.label)
+        assertEquals(
+            listOf("።", "፣", "፧", "፤", "!", "?"),
+            stop.moreKeys.map { it.label },
+        )
+        assertEquals(6, stop.moreKeysColumns)
+    }
+
+    @Test
+    fun amharicFullStopKeyAppliesWithNumberRowOffAndHintsOff() {
+        val settings = KeyboardSettings(numberRow = false, longPressForSymbols = false)
+        val l = LayoutFactory.build(KeyboardPage.LETTERS, text, settings, TypingLanguage.AMHARIC)
+        assertEquals("።", l.keyByCode(0x1362)!!.label)
     }
 
     @Test
     fun englishPeriodKeepsLatinPunctuation() {
         val l = LayoutFactory.build(KeyboardPage.LETTERS, text, KeyboardSettings(), TypingLanguage.ENGLISH)
+        assertNull(l.keyByCode(0x1362))
+        assertEquals(".", l.keyByCode('.'.code)!!.label)
         assertEquals(
             ",",
             l

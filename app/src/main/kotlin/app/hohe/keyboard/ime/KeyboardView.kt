@@ -21,6 +21,7 @@ import app.hohe.keyboard.core.layout.Key
 import app.hohe.keyboard.core.layout.KeyCodes
 import app.hohe.keyboard.core.layout.KeyStyle
 import app.hohe.keyboard.core.layout.KeyboardPage
+import app.hohe.keyboard.core.layout.LayoutFactory
 import app.hohe.keyboard.core.layout.MoreKey
 import app.hohe.keyboard.core.layout.ResolvedKey
 import app.hohe.keyboard.core.layout.ResolvedKeyboard
@@ -298,7 +299,8 @@ class KeyboardView(
             label.textSize = letterSize(rk) * 0.42f
             canvas.drawText(hint, r.right - 7f * density, r.top + 4f * density + label.textSize, label)
         }
-        if (key.code == '.'.code && key.moreKeys.isNotEmpty() && key.style == KeyStyle.FUNCTIONAL) {
+        val fullStop = key.code == '.'.code || key.code == LayoutFactory.ETHIOPIC_FULL_STOP.codePointAt(0)
+        if (fullStop && key.moreKeys.isNotEmpty() && key.style == KeyStyle.FUNCTIONAL) {
             fill.color = theme.hint
             val t = 4f * density
             val path = android.graphics.Path()
