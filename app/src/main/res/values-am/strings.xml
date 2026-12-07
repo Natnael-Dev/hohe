@@ -26,10 +26,10 @@
     <string name="emoji_no_results">ኢሞጂ አልተገኘም</string>
     <string name="emoji_search_space">ክፍተት</string>
     <string name="clipboard_title">ቅንጥብ ሰሌዳ</string>
-    <string name="clipboard_empty">በማንኛውም መተግበሪያ ጽሑፍ ሲገለብጡ እዚህ ለመለጠፍ ዝግጁ ሆኖ ይታያል። የቅርብ ጊዜዎቹ ለ24 ሰዓት ይቆያሉ፤ ለማቆየት ይሰኩት።</string>
+    <string name="clipboard_empty">በማንኛውም መተግበሪያ ጽሑፍ ሲገለብጡ እዚህ ለመለጠፍ ዝግጁ ሆኖ ይታያል። የቅርብ ጊዜዎቹ ለ1 ሰዓት ይቆያሉ፤ ለማቆየት ይሰኩት።</string>
     <string name="clipboard_empty_private">የይለፍ ቃሎች እና የግል መስኮች ፈጽሞ አይቀመጡም።</string>
     <string name="clipboard_off">የቅንጥብ ሰሌዳ ታሪክ ጠፍቷል</string>
-    <string name="clipboard_off_detail">የገለበጡትን ለ24 ሰዓት በዚህ ስልክ ብቻ ለማቆየት ያብሩት።</string>
+    <string name="clipboard_off_detail">የገለበጡትን ለ1 ሰዓት በዚህ ስልክ ብቻ ለማቆየት ያብሩት።</string>
     <string name="clipboard_history_switch">የቅንጥብ ሰሌዳ ታሪክ</string>
     <string name="clipboard_pin">ሰካ</string>
     <string name="clipboard_unpin">ንቀል</string>

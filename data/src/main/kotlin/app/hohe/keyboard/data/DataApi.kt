@@ -62,7 +62,7 @@ interface PersonalDataStore : UserDataPort {
 
     suspend fun deleteUserWord(word: UserWord)
 
-    /** Recent (24 h) plus pinned items, newest first, pinned items first. */
+    /** Recent (1 h) plus pinned items, newest first, pinned items first. */
     val clipboard: StateFlow<List<ClipItem>>
 
     /** Adds a clip unless [sensitive] or blank; de-duplicates by text. */

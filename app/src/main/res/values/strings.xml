@@ -27,10 +27,10 @@
     <string name="emoji_no_results">No emoji found</string>
     <string name="emoji_search_space">Space</string>
     <string name="clipboard_title">Clipboard</string>
-    <string name="clipboard_empty">Copy text in any app and it shows here, ready to paste. Recent items stay for 24 hours; pin one to keep it.</string>
+    <string name="clipboard_empty">Copy text in any app and it shows here, ready to paste. Recent items stay for 1 hour; pin one to keep it.</string>
     <string name="clipboard_empty_private">Passwords and private fields are never saved.</string>
     <string name="clipboard_off">Clipboard history is off</string>
-    <string name="clipboard_off_detail">Turn it on to keep what you copy for 24 hours, on this phone only.</string>
+    <string name="clipboard_off_detail">Turn it on to keep what you copy for 1 hour, on this phone only.</string>
     <string name="clipboard_history_switch">Clipboard history</string>
     <string name="clipboard_pin">Pin</string>
     <string name="clipboard_unpin">Unpin</string>

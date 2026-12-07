@@ -45,8 +45,8 @@ object ClipCapture {
     /** HTML-only clips larger than this are skipped before parsing (markup is bulkier than text). */
     const val MAX_HTML_CHARS: Int = 5 * MAX_CLIP_CHARS
 
-    /** A catch-up read ignores clips older than the 24 h life of an unpinned item. */
-    const val CATCH_UP_MAX_AGE_MS: Long = 24L * 60 * 60 * 1000
+    /** A catch-up read ignores clips older than the 1 h life of an unpinned item. */
+    const val CATCH_UP_MAX_AGE_MS: Long = 60L * 60 * 1000
 
     /** Stored last-seen value meaning "no clip judged yet" (first run seeded with no clip). */
     const val NO_CLIP: Long = Long.MIN_VALUE
