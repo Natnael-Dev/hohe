@@ -1,5 +1,9 @@
 package app.hohe.keyboard.data
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.hohe.keyboard.core.settings.HandwritingSpeed
@@ -17,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -127,6 +132,80 @@ class SettingsStoreTest {
         assertEquals(ThemeId.AUTO, v.theme)
         assertEquals(TypingLanguage.AMHARIC, v.language)
         assertEquals(HandwritingSpeed.NORMAL, v.handwritingSpeed)
+    }
+
+    /** Writes [entries] straight to the file, as an app build without schema versioning did. */
+    private fun writeRaw(vararg entries: Preferences.Pair<*>) {
+        closeAll()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scopes += scope
+        val raw = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
+        runBlocking { raw.edit { p -> p.putAll(*entries) } }
+        closeAll()
+    }
+
+    /** Reads the file without migrations. */
+    private fun readRaw(): Preferences {
+        closeAll()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scopes += scope
+        val raw = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
+        return runBlocking { raw.data.first() }.also { closeAll() }
+    }
+
+    @Test
+    fun upgradeFromUnversionedDataTurnsTheNumberRowOnOnce() =
+        runBlocking {
+            // pre-upgrade data: every key was written, so number_row=false is the old default
+            writeRaw(
+                booleanPreferencesKey("number_row") to false,
+                booleanPreferencesKey("sound") to true,
+            )
+            val store = open()
+            // an identity update reads the file, so the value below comes from disk
+            store.update { it }
+            assertTrue(store.settings.value.numberRow)
+            assertTrue("other settings are kept", store.settings.value.sound)
+            assertEquals(SettingsCodec.SCHEMA_VERSION, readRaw()[SettingsCodec.SCHEMA])
+
+            // the user turns it off after the upgrade: it stays off
+            val again = open()
+            again.update { it.copy(numberRow = false) }
+            val reopened = open()
+            reopened.update { it }
+            assertFalse(reopened.settings.value.numberRow)
+        }
+
+    @Test
+    fun versionedDataWithNumberRowOffStaysOff() =
+        runBlocking {
+            writeRaw(
+                booleanPreferencesKey("number_row") to false,
+                SettingsCodec.SCHEMA to SettingsCodec.SCHEMA_VERSION,
+            )
+            val store = open()
+            store.update { it }
+            assertFalse(store.settings.value.numberRow)
+        }
+
+    @Test
+    fun freshInstallHasTheNumberRowOnAndNeedsNoMigration() =
+        runBlocking {
+            val store = open()
+            assertTrue(store.settings.value.numberRow)
+            store.update { it }
+            assertTrue(store.settings.value.numberRow)
+            assertFalse(SettingsCodec.needsMigration(preferencesOf()))
+            assertEquals(SettingsCodec.SCHEMA_VERSION, readRaw()[SettingsCodec.SCHEMA])
+        }
+
+    @Test
+    fun encodeAlwaysWritesTheSchemaVersion() {
+        val p = preferencesOf().toMutablePreferences()
+        SettingsCodec.encode(NON_DEFAULT, p)
+        assertEquals(SettingsCodec.SCHEMA_VERSION, p[SettingsCodec.SCHEMA])
+        assertFalse(SettingsCodec.needsMigration(p))
+        assertEquals(NON_DEFAULT, SettingsCodec.decode(SettingsCodec.migrate(p)))
     }
 
     private fun settingsFields() =

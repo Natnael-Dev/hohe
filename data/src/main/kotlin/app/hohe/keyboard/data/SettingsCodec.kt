@@ -1,5 +1,6 @@
 package app.hohe.keyboard.data
 
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -45,6 +46,38 @@ internal object SettingsCodec {
     private val TYPING_STYLE = stringPreferencesKey("typing_style")
     private val CLIPBOARD = booleanPreferencesKey("clipboard_enabled")
     private val HANDWRITING_OPT_IN = booleanPreferencesKey("handwriting_opt_in")
+
+    /**
+     * Persisted-format version, written by every [encode]. Absent = data written before versioning
+     * (schema 1). Not a settings field, so it is not in [allKeys].
+     */
+    val SCHEMA = intPreferencesKey("settings_schema")
+    const val SCHEMA_VERSION = 2
+
+    /**
+     * Schema 1 -> 2: the number row became on by default. [encode] always wrote every key, so
+     * schema-1 data has `number_row=false` stored even for users who never touched it; turn it on
+     * once. An explicit "off" from before the upgrade cannot be told apart and is turned on too.
+     * Empty data (fresh install or after reset) needs nothing: the defaults apply.
+     */
+    val schemaMigration: DataMigration<Preferences> =
+        object : DataMigration<Preferences> {
+            override suspend fun shouldMigrate(currentData: Preferences): Boolean = needsMigration(currentData)
+
+            override suspend fun migrate(currentData: Preferences): Preferences = SettingsCodec.migrate(currentData)
+
+            override suspend fun cleanUp() = Unit
+        }
+
+    fun needsMigration(p: Preferences): Boolean = p[SCHEMA] == null && p.asMap().isNotEmpty()
+
+    fun migrate(p: Preferences): Preferences {
+        if (!needsMigration(p)) return p
+        val m = p.toMutablePreferences()
+        m[NUMBER_ROW] = true
+        m[SCHEMA] = SCHEMA_VERSION
+        return m.toPreferences()
+    }
 
     /** All keys this codec writes; used by tests to check every field has a key. */
     val allKeys: List<Preferences.Key<*>> =
@@ -154,6 +187,7 @@ internal object SettingsCodec {
         p[TYPING_STYLE] = s.typingStyle.name
         p[CLIPBOARD] = s.clipboardEnabled
         p[HANDWRITING_OPT_IN] = s.handwritingOptIn
+        p[SCHEMA] = SCHEMA_VERSION
     }
 
     private inline fun <reified E : Enum<E>> enumOr(

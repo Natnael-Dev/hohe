@@ -76,6 +76,7 @@ class DataStoreSettingsStore internal constructor(
             val store =
                 PreferenceDataStoreFactory.create(
                     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                    migrations = listOf(SettingsCodec.schemaMigration),
                     scope = scope,
                     produceFile = file,
                 )
