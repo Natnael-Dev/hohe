@@ -78,23 +78,28 @@ class ShiftStateMachine(
             return
         }
 
-        // Tap release (< 1200 ms)
+        // Tap release (< 1200 ms). A second tap within the double-tap window locks caps from any
+        // unlocked state (OFF, ONE_SHOT or AUTO), whatever the first tap did to the state.
+        val prevUp = lastUpTime
+        val isDoubleTap = prevUp != null && (downTime - prevUp <= DOUBLE_TAP_TIMEOUT_MS)
+        if (isDoubleTap && doubleTapAction == ShiftDoubleTap.LOCK && state != ShiftState.LOCKED) {
+            state = ShiftState.LOCKED
+            lastUpTime = null
+            return
+        }
         when (state) {
             ShiftState.OFF -> {
                 state = ShiftState.ONE_SHOT
                 lastUpTime = t
             }
-            ShiftState.ONE_SHOT -> {
-                val prevUp = lastUpTime
-                val isDoubleTap = prevUp != null && (downTime - prevUp <= DOUBLE_TAP_TIMEOUT_MS)
-                if (isDoubleTap && doubleTapAction == ShiftDoubleTap.LOCK) {
-                    state = ShiftState.LOCKED
-                } else {
-                    state = ShiftState.OFF
-                }
-                lastUpTime = null
+            ShiftState.ONE_SHOT, ShiftState.AUTO -> {
+                state = ShiftState.OFF
+                // Only a first tap opens the double-tap window (with double tap disabled, the
+                // second tap of a pair must not start a new one).
+                lastUpTime = if (isDoubleTap) null else t
             }
-            ShiftState.AUTO, ShiftState.LOCKED -> {
+            ShiftState.LOCKED -> {
+                // Unlocking tap: a quick tap after it gives a one-shot capital, not a re-lock.
                 state = ShiftState.OFF
                 lastUpTime = null
             }
@@ -102,12 +107,12 @@ class ShiftStateMachine(
     }
 
     /**
-     * Called when a letter key has been typed.
+     * Called when a letter key has been typed. Typing between two shift taps breaks a double tap.
      */
     fun letterTyped() {
+        lastUpTime = null
         if (state == ShiftState.ONE_SHOT || state == ShiftState.AUTO) {
             state = ShiftState.OFF
-            lastUpTime = null
         }
     }
 
