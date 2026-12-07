@@ -234,6 +234,13 @@ class HohePersonalDataStore internal constructor(
         }
     }
 
+    override suspend fun clearUnpinnedClips() {
+        withContext(dispatcher) {
+            history().delete("clip_item", "pinned = 0", null)
+            publish(CLIPS)
+        }
+    }
+
     private fun purgeClips(
         db: SQLiteDatabase,
         now: Long,

@@ -1,5 +1,6 @@
 package app.hohe.keyboard.data
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -16,7 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -28,7 +31,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.lang.reflect.Modifier
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SettingsStoreTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -120,6 +125,105 @@ class SettingsStoreTest {
             assertEquals(KeyboardSettings(), reopened.settings.value)
         }
 
+    private fun openWithClock(clock: () -> Long): DataStoreSettingsStore {
+        closeAll()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scopes += scope
+        return DataStoreSettingsStore.create({ file }, scope, clock)
+    }
+
+    private fun DataStoreSettingsStore.loadedClipState(): ClipboardSettingState =
+        runBlocking { withTimeout(5_000) { clipboardState.first { it != null }!! } }
+
+    @Test
+    fun clipboardStateLoadsFromDiskWithNoStampByDefault() {
+        val store = open()
+        assertEquals(ClipboardSettingState(enabled = true, enabledSinceMs = 0L), store.loadedClipState())
+    }
+
+    @Test
+    fun turningClipboardOnStampsTimeAndTurningOffKeepsIt() =
+        runBlocking {
+            var now = 1_000L
+            val store = openWithClock { now }
+            store.update { it.copy(clipboardEnabled = false) }
+            assertEquals(ClipboardSettingState(false, 0L), store.clipboardState.value)
+
+            now = 5_000L
+            store.update { it.copy(clipboardEnabled = true) }
+            assertEquals(ClipboardSettingState(true, 5_000L), store.clipboardState.value)
+
+            // On to on does not move the stamp.
+            now = 6_000L
+            store.update { it.copy(sound = true) }
+            assertEquals(5_000L, store.clipboardState.value!!.enabledSinceMs)
+
+            // On to off keeps the stamp.
+            store.update { it.copy(clipboardEnabled = false) }
+            assertEquals(ClipboardSettingState(false, 5_000L), store.clipboardState.value)
+
+            // Survives a reopen, as when the keyboard process starts later.
+            val reopened = openWithClock { now }
+            assertEquals(ClipboardSettingState(false, 5_000L), reopened.loadedClipState())
+        }
+
+    @Test
+    fun resetKeepsStampAndStampsWhenItTurnsClipboardBackOn() =
+        runBlocking {
+            var now = 1_000L
+            val store = openWithClock { now }
+            store.update { it.copy(clipboardEnabled = false) }
+            now = 2_000L
+            store.update { it.copy(clipboardEnabled = true) }
+            now = 3_000L
+            store.reset()
+            assertEquals(ClipboardSettingState(true, 2_000L), store.clipboardState.value)
+
+            store.update { it.copy(clipboardEnabled = false) }
+            now = 4_000L
+            // Reset turns history back on (default), so it stamps.
+            store.reset()
+            assertEquals(ClipboardSettingState(true, 4_000L), store.clipboardState.value)
+        }
+
+    @Test
+    fun readFailureLeavesClipboardDisabled() {
+        // Regression: an I/O error on read must not publish the default (enabled = true).
+        val failing =
+            object : DataStore<Preferences> {
+                override val data: Flow<Preferences> = flow { throw IOException("disk") }
+
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = throw IOException("disk")
+            }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scopes += scope
+        val store = DataStoreSettingsStore(failing, scope)
+        val st = store.loadedClipState()
+        assertFalse(st.enabled)
+        assertFalse(store.settings.value.clipboardEnabled)
+        // Other settings keep their defaults.
+        assertEquals(KeyboardSettings().copy(clipboardEnabled = false), store.settings.value)
+    }
+
+    @Test
+    fun corruptFileLeavesClipboardDisabledUntilTurnedOn() =
+        runBlocking {
+            file.parentFile!!.mkdirs()
+            file.writeBytes(byteArrayOf(0x7F, 0x01, 0x02, 0x03, 0x04))
+            var now = 9_000L
+            val store = openWithClock { now }
+            assertFalse(store.loadedClipState().enabled)
+
+            // An unrelated write does not turn capture on.
+            store.update { it.copy(sound = true) }
+            assertFalse(store.clipboardState.value!!.enabled)
+
+            // The user turning it on does, and stamps the time.
+            now = 10_000L
+            store.update { it.copy(clipboardEnabled = true) }
+            assertEquals(ClipboardSettingState(true, 10_000L), store.clipboardState.value)
+        }
+
     @Test
     fun unknownEnumNamesReadAsDefaults() {
         val prefs =
@@ -197,6 +301,32 @@ class SettingsStoreTest {
             assertTrue(store.settings.value.numberRow)
             assertFalse(SettingsCodec.needsMigration(preferencesOf()))
             assertEquals(SettingsCodec.SCHEMA_VERSION, readRaw()[SettingsCodec.SCHEMA])
+        }
+
+    @Test
+    fun upgradeMigrationDoesNotStampClipboard() =
+        runBlocking {
+            writeRaw(
+                booleanPreferencesKey("number_row") to false,
+                booleanPreferencesKey("clipboard_enabled") to true,
+            )
+            val store = openWithClock { 7_000L }
+            store.update { it }
+            assertTrue(store.settings.value.numberRow)
+            // Clipboard was already on before the upgrade: the migration is not an off to on change.
+            assertEquals(ClipboardSettingState(true, 0L), store.clipboardState.value)
+        }
+
+    @Test
+    fun migrationIsSkippedAfterAFailedRead() =
+        runBlocking {
+            val unversioned = preferencesOf(booleanPreferencesKey("number_row") to false)
+            val failed = DataStoreSettingsStore.schemaMigrationUnlessReadFailed(AtomicBoolean(true))
+            val ok = DataStoreSettingsStore.schemaMigrationUnlessReadFailed(AtomicBoolean(false))
+            assertFalse(failed.shouldMigrate(unversioned))
+            assertTrue(ok.shouldMigrate(unversioned))
+            // A corrupt file is replaced with empty preferences, which never migrate.
+            assertFalse(ok.shouldMigrate(preferencesOf()))
         }
 
     @Test

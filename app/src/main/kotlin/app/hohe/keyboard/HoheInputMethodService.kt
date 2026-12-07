@@ -1,12 +1,12 @@
 package app.hohe.keyboard
 
-import android.content.ClipDescription
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
-import android.os.Build
 import android.os.SystemClock
+import android.text.Html
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -23,6 +23,9 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.hohe.keyboard.core.clipboard.ClipAction
+import app.hohe.keyboard.core.clipboard.ClipCapture
+import app.hohe.keyboard.core.clipboard.ClipSnapshot
 import app.hohe.keyboard.core.field.FieldPolicy
 import app.hohe.keyboard.core.field.SuggestMode
 import app.hohe.keyboard.core.ime.ImeHost
@@ -57,6 +60,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -97,6 +101,15 @@ class HoheInputMethodService :
     private var clipboardManager: ClipboardManager? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureClip() }
 
+    /** Timestamp of the last clip the listener or catch-up judged, persisted so a clip is judged once. */
+    private var lastSeenClipTs = ClipCapture.NO_CLIP
+
+    /** Description key of the last judged clip that had no timestamp, persisted. */
+    private var lastUnknownClipKey: String? = null
+
+    /** True when the last read was denied by the platform; the panel then asks to copy again. */
+    private val clipReadBlocked = MutableStateFlow(false)
+
     override fun onCreate() {
         super.onCreate()
         savedState.performRestore(null)
@@ -121,6 +134,10 @@ class HoheInputMethodService :
         settings = settingsStore.settings.value
         theme = resolveTheme(settings)
         controller.applySettings(settings)
+        // Clipboard state is loaded before the settings collect, which uses it on its first value.
+        clipboardManager = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboardManager?.addPrimaryClipChangedListener(clipListener)
+        loadClipState(clipboardManager)
         scope.launch {
             settingsStore.settings.collect { s ->
                 settings = s
@@ -128,9 +145,17 @@ class HoheInputMethodService :
                 controller.applySettings(s)
             }
         }
+        scope.launch {
+            // History turned on while this process runs: the current clip was met while it was off.
+            // (Turned on while the process was dead: the store's enabledSinceMs stamp covers it.)
+            var previous: Boolean? = null
+            settingsStore.clipboardState.collect { st ->
+                if (st == null) return@collect
+                if (ClipCapture.historyTurnedOn(previous, st.enabled)) markCurrentClipSeen()
+                previous = st.enabled
+            }
+        }
         scope.launch { personal.emojiRecents.collect { emojiRow?.bind(visibleRecents(it), theme) } }
-        clipboardManager = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboardManager?.addPrimaryClipChangedListener(clipListener)
     }
 
     override fun onCreateInputView(): View {
@@ -191,9 +216,13 @@ class HoheInputMethodService :
         voice.refreshAvailability()
         controller.voiceAvailable = voice.available
         controller.startInput(FieldPolicy.classify(info.inputType, info.imeOptions))
+        catchUpClip()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        // Leaving a field that forbids capture: whatever is on the clipboard now was met there, so it
+        // is marked seen (description only) and a later catch-up in a normal field never saves it.
+        if (!controller.policy.clipboardCapture) markCurrentClipSeen()
         controller.finishInput()
         voice.cancel()
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
@@ -285,7 +314,7 @@ class HoheInputMethodService :
             val target = state.panel
             val language = state.language
             panel.setContent {
-                ImePanels(target, theme, language, personal, engines, settings, voice.available, callbacks)
+                ImePanels(target, theme, language, personal, engines, settingsStore.settings, clipReadBlocked, voice.available, callbacks)
             }
             shownPanel = target
         }
@@ -320,17 +349,160 @@ class HoheInputMethodService :
 
     // ---- clipboard (REQ-063/064) ----
 
+    /**
+     * Listener path: the system calls this in our process when any app copies. The default IME may
+     * read the clipboard on Android 10+ (other background apps may not), so this normally works.
+     * A copy made in a private field or with history off is marked seen without reading it, so the
+     * catch-up never saves it. Reading while the keyboard is hidden is unchanged (owner decision).
+     */
     private fun captureClip() {
-        if (!settings.clipboardEnabled) return
-        // Never capture while a password or other private field is focused (REQ-017).
-        if (isInputViewShown && !controller.policy.clipboardCapture) return
-        val clip = clipboardManager?.primaryClip ?: return
+        val cm = clipboardManager ?: return
+        // Until the real setting has loaded from disk: do not read and do not mark seen.
+        val st = settingsStore.clipboardState.value ?: return
+        val ts = currentClipTimestamp(cm)
+        // Never read while a password or other private field is focused (REQ-017, D-034 Q7).
+        val action =
+            ClipCapture.listenerAction(
+                clipboardEnabled = st.enabled,
+                keyboardShown = isInputViewShown,
+                fieldAllowsCapture = controller.policy.clipboardCapture,
+            )
+        when (action) {
+            ClipAction.IGNORE -> Unit
+            ClipAction.MARK_SEEN -> markClipSeen(ts, clipKey(cm))
+            ClipAction.READ -> readAndStoreClip(cm, ts)
+        }
+    }
+
+    /**
+     * Catch-up path, run when the keyboard or the clipboard panel opens. It saves a copy the
+     * listener missed (keyboard process not running at copy time, or a listener the OEM suppressed).
+     * The description carries the timestamp without the content, so the content is read at most
+     * once per new clip, not on every field focus.
+     */
+    private fun catchUpClip() {
+        val cm = clipboardManager ?: return
+        val st = settingsStore.clipboardState.value ?: return
+        val ts = currentClipTimestamp(cm)
+        val key = clipKey(cm)
+        val action =
+            ClipCapture.catchUpAction(
+                clipboardEnabled = st.enabled,
+                fieldAllowsCapture = controller.policy.clipboardCapture,
+                timestampMs = ts,
+                clipKey = key,
+                lastSeenTimestampMs = lastSeenClipTs,
+                lastUnknownKey = lastUnknownClipKey,
+                enabledSinceMs = st.enabledSinceMs,
+                nowMs = System.currentTimeMillis(),
+            )
+        when (action) {
+            ClipAction.IGNORE -> Unit
+            ClipAction.MARK_SEEN -> markClipSeen(ts, key)
+            ClipAction.READ -> readAndStoreClip(cm, ts)
+        }
+    }
+
+    /** Marks the current clip seen from its description only; the content is never read. */
+    private fun markCurrentClipSeen() {
+        val cm = clipboardManager ?: return
+        if (settingsStore.clipboardState.value == null) return
+        markClipSeen(currentClipTimestamp(cm), clipKey(cm))
+    }
+
+    private fun clipPrefs() = getSharedPreferences(CLIP_PREFS, MODE_PRIVATE)
+
+    private fun currentClipTimestamp(cm: ClipboardManager): Long? = runCatching { cm.primaryClipDescription?.timestamp }.getOrNull()
+
+    /** Identifies a clip without a timestamp by a hash of its description, never its text. */
+    private fun clipKey(cm: ClipboardManager): String? =
+        runCatching {
+            cm.primaryClipDescription?.let { d ->
+                ClipCapture.clipKey(d.label, (0 until d.mimeTypeCount).map { d.getMimeType(it) })
+            }
+        }.getOrNull()
+
+    /**
+     * Loads the persisted clip state. On first run it seeds last-seen from the current clip without
+     * saving it; a current clip without a timestamp is recorded by its key, so it is not imported.
+     */
+    private fun loadClipState(cm: ClipboardManager?) {
+        val prefs = clipPrefs()
+        val stored = if (prefs.contains(KEY_LAST_SEEN_CLIP)) prefs.getLong(KEY_LAST_SEEN_CLIP, ClipCapture.NO_CLIP) else null
+        val currentTs = cm?.let(::currentClipTimestamp)
+        lastSeenClipTs = ClipCapture.initialLastSeen(stored, currentTs)
+        lastUnknownClipKey = prefs.getString(KEY_LAST_UNKNOWN_CLIP, null)
+        if (stored == null) {
+            val edit = prefs.edit().putLong(KEY_LAST_SEEN_CLIP, lastSeenClipTs)
+            ClipCapture.firstRunUnknownKey(currentTs, cm?.let(::clipKey))?.let { key ->
+                lastUnknownClipKey = key
+                edit.putString(KEY_LAST_UNKNOWN_CLIP, key)
+            }
+            edit.apply()
+        }
+    }
+
+    /**
+     * Records a clip as judged. A known timestamp is persisted, so a deleted or cleared clip is not
+     * saved again after a restart. A clip without a timestamp is recorded by its description key, so
+     * each such clip is judged once and a later, different one is still judged. Runs on the main
+     * thread (listener and IME callbacks), so the write uses apply(), not a blocking commit().
+     */
+    private fun markClipSeen(
+        ts: Long?,
+        key: String?,
+    ) {
+        if (ts == null) return
+        if (!ClipCapture.isKnownTimestamp(ts)) {
+            if (key == lastUnknownClipKey) return
+            lastUnknownClipKey = key
+            clipPrefs().edit().putString(KEY_LAST_UNKNOWN_CLIP, key).apply()
+            return
+        }
+        if (ts == lastSeenClipTs) return
+        lastSeenClipTs = ts
+        clipPrefs().edit().putLong(KEY_LAST_SEEN_CLIP, ts).apply()
+    }
+
+    private fun readAndStoreClip(
+        cm: ClipboardManager,
+        descriptionTs: Long?,
+    ) {
+        val key = clipKey(cm)
+        val clip = runCatching { cm.primaryClip }.getOrNull()
+        if (clip == null) {
+            // The platform returns null when it denies access; hasPrimaryClip() is gated the same way
+            // on stock Android, so the hint only shows on builds that deny content but admit a clip.
+            clipReadBlocked.value = runCatching { cm.hasPrimaryClip() }.getOrDefault(false)
+            // Judged once: do not repeat the full read on every focus.
+            markClipSeen(descriptionTs, key)
+            return
+        }
+        clipReadBlocked.value = false
+        val desc = clip.description
+        markClipSeen(desc.timestamp.takeIf { ClipCapture.isKnownTimestamp(it) } ?: descriptionTs, key)
         if (clip.itemCount == 0) return
-        val sensitive =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
-        val text = clip.getItemAt(0).text?.toString() ?: return
-        personal.addClip(text, sensitive)
+        val snap =
+            ClipSnapshot(
+                text = clipText(clip.getItemAt(0)),
+                sensitiveExtra = desc.extras?.getBoolean(ClipCapture.EXTRA_IS_SENSITIVE) == true,
+                label = desc.label?.toString(),
+                timestampMs = desc.timestamp,
+            )
+        val text = snap.text
+        if (ClipCapture.shouldCapture(settingsStore.clipboardState.value?.enabled == true, true, ClipCapture.isSensitive(snap), text)) {
+            personal.addClip(text!!, sensitive = false)
+        }
+    }
+
+    /** Plain text, else the text of a not-too-large HTML clip, else a web link. Content URIs are not opened. */
+    private fun clipText(item: ClipData.Item): String? {
+        item.text?.let { return it.toString() }
+        item.htmlText?.let { html ->
+            return if (ClipCapture.htmlWithinCap(html.length)) Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString().trim() else null
+        }
+        val uri = item.uri ?: return null
+        return uri.toString().takeIf { uri.scheme == "http" || uri.scheme == "https" }
     }
 
     // ---- ImeHost ----
@@ -393,7 +565,10 @@ class HoheInputMethodService :
         when (action) {
             ToolbarAction.CHOOSER -> controller.openPanel(Panel.CHOOSER)
             ToolbarAction.EMOJI -> controller.openPanel(Panel.EMOJI)
-            ToolbarAction.CLIPBOARD -> controller.openPanel(Panel.CLIPBOARD)
+            ToolbarAction.CLIPBOARD -> {
+                catchUpClip()
+                controller.openPanel(Panel.CLIPBOARD)
+            }
             ToolbarAction.SETTINGS -> openSettings()
             ToolbarAction.MIC -> startVoiceInput()
         }
@@ -405,5 +580,8 @@ class HoheInputMethodService :
 
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        const val CLIP_PREFS = "clipboard_state"
+        const val KEY_LAST_SEEN_CLIP = "last_seen_clip_ts"
+        const val KEY_LAST_UNKNOWN_CLIP = "last_unknown_clip_key"
     }
 }

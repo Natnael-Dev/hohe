@@ -259,6 +259,63 @@ class PersonalDataStoreTest {
         }
 
     @Test
+    fun clearUnpinnedKeepsPinnedClips() =
+        runBlocking {
+            val store = newStore()
+            store.addClip("pin me", false)
+            store.idle()
+            store.setPinned(
+                store.clipboard.value
+                    .single()
+                    .id,
+                true,
+            )
+            tick()
+            store.addClip("a", false)
+            tick()
+            store.addClip("b", false)
+            store.idle()
+            store.clearUnpinnedClips()
+            assertEquals(listOf("pin me"), store.clipboard.value.map { it.text })
+            assertTrue(store.clipboard.value.all { it.pinned })
+            assertEquals(1, store.counts()[DataCategory.CLIPBOARD])
+        }
+
+    @Test
+    fun copyingAgainRefreshesTheClipsLife() =
+        runBlocking {
+            val store = newStore()
+            store.addClip("a", false)
+            store.idle()
+            tick(23L * 60 * 60 * 1000)
+            store.addClip("a", false)
+            store.idle()
+            tick(2L * 60 * 60 * 1000)
+            // 25 h after the first copy but 2 h after the second: the newest copy wins the dedupe.
+            store.addClip("b", false)
+            store.idle()
+            assertEquals(listOf("b", "a"), store.clipboard.value.map { it.text })
+        }
+
+    @Test
+    fun pinnedClipSurvivesLongAfterExpiryAndReopen() =
+        runBlocking {
+            val store = newStore()
+            store.addClip("forever", false)
+            store.addClip("gone", false)
+            store.idle()
+            store.setPinned(
+                store.clipboard.value
+                    .first { it.text == "forever" }
+                    .id,
+                true,
+            )
+            tick(30L * 24 * 60 * 60 * 1000)
+            val reopened = newStore()
+            assertEquals(listOf("forever"), reopened.clipboard.value.map { it.text })
+        }
+
+    @Test
     fun emojiRecentsMostRecentFirstCappedAndDeDuplicated() {
         val store = newStore()
         for (e in listOf("😀", "😂", "😀", "👍", "🙏")) store.recordEmoji(e)
