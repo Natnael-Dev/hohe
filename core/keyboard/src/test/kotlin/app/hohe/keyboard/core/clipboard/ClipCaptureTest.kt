@@ -174,7 +174,8 @@ class ClipCaptureTest {
     }
 
     @Test
-    fun catchUpMarksClipsOlderThan24HoursSeen() {
+    fun catchUpMarksClipsOlderThanOneHourSeen() {
+        assertEquals(60L * 60 * 1000, ClipCapture.CATCH_UP_MAX_AGE_MS)
         val now = ClipCapture.CATCH_UP_MAX_AGE_MS + 10_000L
         assertEquals(ClipAction.MARK_SEEN, action(ts = 9_000L, now = now))
         assertEquals(ClipAction.READ, action(ts = 10_000L, now = now))

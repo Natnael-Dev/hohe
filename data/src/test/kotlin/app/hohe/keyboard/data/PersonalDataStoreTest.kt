@@ -180,7 +180,7 @@ class PersonalDataStoreTest {
     }
 
     @Test
-    fun unpinnedClipsExpireAfter24HoursAndPinnedOnesStay() =
+    fun unpinnedClipsExpireAfterOneHourAndPinnedOnesStay() =
         runBlocking {
             val store = newStore()
             store.addClip("keep", false)
@@ -190,7 +190,7 @@ class PersonalDataStoreTest {
             store.setPinned(keep.id, true)
             assertEquals(listOf("keep", "old"), store.clipboard.value.map { it.text })
 
-            tick(24L * 60 * 60 * 1000 + 1)
+            tick(60L * 60 * 1000 + 1)
             store.addClip("new", false)
             store.idle()
             assertEquals(listOf("keep", "new"), store.clipboard.value.map { it.text })
@@ -200,7 +200,7 @@ class PersonalDataStoreTest {
                     .pinned,
             )
 
-            // Unpinning restarts the 24 h life, so the item is kept as a recent clip.
+            // Unpinning restarts the 1 h life, so the item is kept as a recent clip.
             store.setPinned(keep.id, false)
             assertEquals(
                 setOf("keep", "new"),
@@ -287,11 +287,11 @@ class PersonalDataStoreTest {
             val store = newStore()
             store.addClip("a", false)
             store.idle()
-            tick(23L * 60 * 60 * 1000)
+            tick(50L * 60 * 1000)
             store.addClip("a", false)
             store.idle()
-            tick(2L * 60 * 60 * 1000)
-            // 25 h after the first copy but 2 h after the second: the newest copy wins the dedupe.
+            tick(20L * 60 * 1000)
+            // 70 min after the first copy but 20 min after the second: the newest copy wins the dedupe.
             store.addClip("b", false)
             store.idle()
             assertEquals(listOf("b", "a"), store.clipboard.value.map { it.text })

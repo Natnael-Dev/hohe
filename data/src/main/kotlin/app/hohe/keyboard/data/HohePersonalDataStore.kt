@@ -33,7 +33,7 @@ internal data class PersonalDataLimits(
     val englishBigrams: Int = 20_000,
     val unpinnedClips: Int = 20,
     val pinnedClips: Int = 50,
-    val clipTtlMs: Long = 24L * 60 * 60 * 1000,
+    val clipTtlMs: Long = 60L * 60 * 1000,
     val maxClipChars: Int = 10_000,
     val emojiRecents: Int = 30,
     val maxWordChars: Int = 48,
@@ -218,7 +218,7 @@ class HohePersonalDataStore internal constructor(
                 }
                 val cv = ContentValues(2)
                 cv.put("pinned", if (pinned) 1 else 0)
-                // An unpinned item starts a fresh 24 h life instead of expiring at once.
+                // An unpinned item starts a fresh 1 h life instead of expiring at once.
                 if (!pinned) cv.put("created_at", now)
                 db.update("clip_item", cv, "id = ?", arrayOf(id.toString()))
                 purgeClips(db, now)

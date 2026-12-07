@@ -38,7 +38,7 @@ The Amharic dictionary, the English word list, the emoji data and the personal w
 | **Amharic typing** | Ge'ez-script input with a converter, a 100,000-word frequency dictionary, ranked suggestions and Ethiopic punctuation. |
 | **English typing** | Word suggestions, next-word prediction and proximity-based correction. Words are never replaced automatically. |
 | **Emoji** | An emoji panel, an emoji row and suggestions in English and Amharic. |
-| **Clipboard** | A clipboard panel. Items expire after 24 hours unless pinned. Items marked sensitive are never saved. |
+| **Clipboard** | A clipboard panel. Items expire after 1 hour unless pinned. Items marked sensitive are never saved. |
 | **Layout** | Canvas-drawn keys, long-press alternatives, swipe to delete, key repeat, space slide and shift handling. |
 | **Themes** | Selectable themes, colour themes, keyboard height, text size, key borders and a high-contrast mode. |
 | **Field awareness** | Password, numeric and no-suggestion fields do not learn or suggest words. Private (incognito) fields behave the same way. |

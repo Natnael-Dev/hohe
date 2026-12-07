@@ -14,8 +14,11 @@ enum class KeyboardPage { LETTERS, SYMBOLS, SYMBOLS_SHIFT, NUMPAD }
  * transforms in a fixed order: base → number row → hint style → comma variant → Amharic.
  */
 object LayoutFactory {
-    /** Ethiopic punctuation offered first on long-press of `.` in Amharic mode (D-015, D-019). */
-    val ETHIOPIC_PERIOD_MORE_KEYS = listOf("።", "፣", "፤", "፥", "፦", "፧", "?", "!", ",", "'", "\"", ":", ";", "-", "(", ")")
+    /** Ethiopic full stop (U+1362): a tap on the full-stop key types it in Amharic mode (owner decision). */
+    const val ETHIOPIC_FULL_STOP = "።"
+
+    /** Long-press of the Amharic full-stop key: ። ፣ ፧ ፤ ! ? (D-015, D-019, owner decision). */
+    val ETHIOPIC_PERIOD_MORE_KEYS = listOf(ETHIOPIC_FULL_STOP, "፣", "፧", "፤", "!", "?")
 
     /** Birr is offered first on long-press of `$` (REQ-031). */
     const val BIRR = "ብር"
@@ -78,11 +81,16 @@ object LayoutFactory {
             }
         }
 
-    /** Amharic mode: `.` long-press offers Ethiopic punctuation first (tap stays `.`). */
+    /** Amharic mode: the `.` key types ። on tap and its long-press offers Ethiopic punctuation. */
     fun forAmharic(layout: Layout): Layout =
         mapKeys(layout) { key ->
             if (key.code == '.'.code && key.style == KeyStyle.FUNCTIONAL) {
-                key.copy(moreKeys = ETHIOPIC_PERIOD_MORE_KEYS.map { MoreKey(it) }, moreKeysColumns = 8)
+                key.copy(
+                    code = ETHIOPIC_FULL_STOP.codePointAt(0),
+                    label = ETHIOPIC_FULL_STOP,
+                    moreKeys = ETHIOPIC_PERIOD_MORE_KEYS.map { MoreKey(it) },
+                    moreKeysColumns = ETHIOPIC_PERIOD_MORE_KEYS.size,
+                )
             } else {
                 key
             }
