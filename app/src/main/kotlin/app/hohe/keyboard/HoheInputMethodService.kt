@@ -1,12 +1,12 @@
 package app.hohe.keyboard
 
-import android.content.ClipDescription
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
-import android.os.Build
 import android.os.SystemClock
+import android.text.Html
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -23,6 +23,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.hohe.keyboard.core.clipboard.ClipCapture
+import app.hohe.keyboard.core.clipboard.ClipSnapshot
 import app.hohe.keyboard.core.field.FieldPolicy
 import app.hohe.keyboard.core.field.SuggestMode
 import app.hohe.keyboard.core.ime.ImeHost
@@ -57,6 +59,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -96,6 +99,12 @@ class HoheInputMethodService :
     private var theme: KeyboardTheme = KeyboardThemes.DAYLIGHT
     private var clipboardManager: ClipboardManager? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureClip() }
+
+    /** Timestamp of the last clip the listener or catch-up handled, so a clip is judged once. */
+    private var lastSeenClipTs = Long.MIN_VALUE
+
+    /** True when the last read was denied by the platform; the panel then asks to copy again. */
+    private val clipReadBlocked = MutableStateFlow(false)
 
     override fun onCreate() {
         super.onCreate()
@@ -191,6 +200,7 @@ class HoheInputMethodService :
         voice.refreshAvailability()
         controller.voiceAvailable = voice.available
         controller.startInput(FieldPolicy.classify(info.inputType, info.imeOptions))
+        catchUpClip()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -283,7 +293,7 @@ class HoheInputMethodService :
             val target = state.panel
             val language = state.language
             panel.setContent {
-                ImePanels(target, theme, language, personal, engines, settings, voice.available, callbacks)
+                ImePanels(target, theme, language, personal, engines, settingsStore.settings, clipReadBlocked, voice.available, callbacks)
             }
             shownPanel = target
         }
@@ -318,17 +328,75 @@ class HoheInputMethodService :
 
     // ---- clipboard (REQ-063/064) ----
 
+    /**
+     * Listener path: the system calls this in our process when any app copies. The default IME may
+     * read the clipboard on Android 10+ (other background apps may not), so this normally works.
+     * A copy made in a private field is marked seen without reading it, so the catch-up never saves it.
+     */
     private fun captureClip() {
-        if (!settings.clipboardEnabled) return
-        // Never capture while a password or other private field is focused (REQ-017).
-        if (isInputViewShown && !controller.policy.clipboardCapture) return
-        val clip = clipboardManager?.primaryClip ?: return
+        val cm = clipboardManager ?: return
+        // Never read while a password or other private field is focused (REQ-017, D-034 Q7).
+        if (!settings.clipboardEnabled || (isInputViewShown && !controller.policy.clipboardCapture)) {
+            markClipSeen(cm)
+            return
+        }
+        readAndStoreClip(cm, catchUp = false)
+    }
+
+    /**
+     * Catch-up path, run when the keyboard or the clipboard panel opens. It saves a copy the
+     * listener missed (keyboard process not running at copy time, or a listener the OEM suppressed).
+     */
+    private fun catchUpClip() {
+        val cm = clipboardManager ?: return
+        if (!settings.clipboardEnabled || !controller.policy.clipboardCapture) return
+        // The description carries the timestamp without reading the content, so the content is read
+        // at most once per new clip (no repeated "pasted from clipboard" access on every field focus).
+        val ts = runCatching { cm.primaryClipDescription?.timestamp }.getOrNull() ?: return
+        if (!ClipCapture.isUnseen(ClipSnapshot(null, false, null, ts), lastSeenClipTs, System.currentTimeMillis())) return
+        readAndStoreClip(cm, catchUp = true)
+    }
+
+    private fun markClipSeen(cm: ClipboardManager) {
+        val ts = runCatching { cm.primaryClipDescription?.timestamp }.getOrNull() ?: return
+        lastSeenClipTs = ts
+    }
+
+    private fun readAndStoreClip(
+        cm: ClipboardManager,
+        catchUp: Boolean,
+    ) {
+        val clip = runCatching { cm.primaryClip }.getOrNull()
+        if (clip == null) {
+            // The platform returns null when it denies access; hasPrimaryClip() is gated the same way
+            // on stock Android, so this only fires on builds that deny content but admit a clip exists.
+            clipReadBlocked.value = runCatching { cm.hasPrimaryClip() }.getOrDefault(false)
+            return
+        }
+        clipReadBlocked.value = false
         if (clip.itemCount == 0) return
-        val sensitive =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
-        val text = clip.getItemAt(0).text?.toString() ?: return
-        personal.addClip(text, sensitive)
+        val desc = clip.description
+        val snap =
+            ClipSnapshot(
+                text = clipText(clip.getItemAt(0)),
+                sensitiveExtra = desc.extras?.getBoolean(ClipCapture.EXTRA_IS_SENSITIVE) == true,
+                label = desc.label?.toString(),
+                timestampMs = desc.timestamp,
+            )
+        if (catchUp && !ClipCapture.isUnseen(snap, lastSeenClipTs, System.currentTimeMillis())) return
+        lastSeenClipTs = snap.timestampMs
+        val text = snap.text
+        if (ClipCapture.shouldCapture(settings.clipboardEnabled, true, ClipCapture.isSensitive(snap), text)) {
+            personal.addClip(text!!, sensitive = false)
+        }
+    }
+
+    /** Plain text, else the text of an HTML clip, else a web link. Content URIs are not opened. */
+    private fun clipText(item: ClipData.Item): String? {
+        item.text?.let { return it.toString() }
+        item.htmlText?.let { return Html.fromHtml(it, Html.FROM_HTML_MODE_COMPACT).toString().trim() }
+        val uri = item.uri ?: return null
+        return uri.toString().takeIf { uri.scheme == "http" || uri.scheme == "https" }
     }
 
     // ---- ImeHost ----
@@ -391,7 +459,10 @@ class HoheInputMethodService :
         when (action) {
             ToolbarAction.CHOOSER -> controller.openPanel(Panel.CHOOSER)
             ToolbarAction.EMOJI -> controller.openPanel(Panel.EMOJI)
-            ToolbarAction.CLIPBOARD -> controller.openPanel(Panel.CLIPBOARD)
+            ToolbarAction.CLIPBOARD -> {
+                catchUpClip()
+                controller.openPanel(Panel.CLIPBOARD)
+            }
             ToolbarAction.SETTINGS -> openSettings()
             ToolbarAction.MIC -> startVoiceInput()
         }

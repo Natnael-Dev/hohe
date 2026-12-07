@@ -1,5 +1,8 @@
 package app.hohe.keyboard.ime.panels
 
+import android.graphics.Paint
+import android.text.format.DateUtils
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,15 +14,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
@@ -37,7 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +61,11 @@ import app.hohe.keyboard.data.PersonalDataStore
 import app.hohe.keyboard.english.emoji.EmojiEntry
 import app.hohe.keyboard.english.emoji.EmojiSearch
 import app.hohe.keyboard.ime.EngineHost
+import app.hohe.keyboard.ime.Icon
+import app.hohe.keyboard.ime.Icons
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -80,14 +90,18 @@ fun ImePanels(
     language: TypingLanguage,
     personal: PersonalDataStore,
     engines: EngineHost,
-    settings: KeyboardSettings,
+    settingsFlow: StateFlow<KeyboardSettings>,
+    clipReadBlocked: StateFlow<Boolean>,
     voiceAvailable: Boolean,
     cb: PanelCallbacks,
 ) {
+    // Observed, not snapshotted: the clipboard switch must reflect a change made from the panel.
+    val settings by settingsFlow.collectAsState()
+    val readBlocked by clipReadBlocked.collectAsState()
     Box(Modifier.fillMaxSize().background(theme.background.c())) {
         when (panel) {
             Panel.EMOJI -> EmojiPanel(theme, personal, engines, cb)
-            Panel.CLIPBOARD -> ClipboardPanel(theme, personal, settings.clipboardEnabled, cb)
+            Panel.CLIPBOARD -> ClipboardPanel(theme, personal, settings.clipboardEnabled, readBlocked, cb)
             Panel.CHOOSER -> ChooserPanel(theme, language, settings.handwritingOptIn, voiceAvailable, cb)
             Panel.NONE -> Unit
         }
@@ -289,22 +303,97 @@ private fun ClipboardPanel(
     theme: KeyboardTheme,
     personal: PersonalDataStore,
     enabled: Boolean,
+    readBlocked: Boolean,
     cb: PanelCallbacks,
 ) {
     val clips by personal.clipboard.collectAsState()
     val scope = rememberCoroutineScope()
+    // Wall clock, like the store's created_at; refreshed so "2 min ago" stays true while open.
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(CLIP_TIME_REFRESH_MS)
+            value = System.currentTimeMillis()
+        }
+    }
+    val unpinned = clips.count { !it.pinned }
+    var confirmClear by remember { mutableStateOf(false) }
+    if (unpinned == 0 || !enabled) confirmClear = false
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (confirmClear) {
+            ClipClearConfirm(theme, unpinned, onCancel = { confirmClear = false }) {
+                confirmClear = false
+                scope.launch { personal.clearUnpinnedClips() }
+            }
+        } else {
+            ClipHeader(theme, enabled, showClear = enabled && unpinned > 0, onClear = { confirmClear = true }, cb)
+        }
+        if (enabled && readBlocked) {
             Text(
-                stringResource(R.string.clipboard_title),
+                stringResource(R.string.clipboard_blocked),
                 color = theme.text.c(),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
+                fontSize = 12.sp,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .background(theme.fnKey.c(), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
             )
+        }
+        when {
+            !enabled -> ClipEmptyState(theme, R.string.clipboard_off, R.string.clipboard_off_detail, Modifier.weight(1f))
+            clips.isEmpty() -> ClipEmptyState(theme, R.string.clipboard_empty, R.string.clipboard_empty_private, Modifier.weight(1f))
+            else ->
+                LazyVerticalGrid(
+                    GridCells.Adaptive(CLIP_CARD_MIN_WIDTH),
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 5.dp),
+                ) {
+                    items(clips, key = { it.id }) { clip ->
+                        ClipCard(
+                            clip,
+                            theme,
+                            now,
+                            onPaste = { cb.onText(clip.text, false) },
+                            onPin = { scope.launch { personal.setPinned(clip.id, !clip.pinned) } },
+                            onDelete = { scope.launch { personal.deleteClip(clip.id) } },
+                        )
+                    }
+                }
+        }
+        PanelFooter(theme, cb, showSpace = false)
+    }
+}
+
+@Composable
+private fun ClipHeader(
+    theme: KeyboardTheme,
+    enabled: Boolean,
+    showClear: Boolean,
+    onClear: () -> Unit,
+    cb: PanelCallbacks,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.clipboard_title),
+            color = theme.text.c(),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        if (showClear) {
+            ClipTextButton(
+                stringResource(R.string.clipboard_clear),
+                stringResource(R.string.clipboard_clear_desc),
+                theme.text,
+                null,
+                onClear,
+            )
+        }
+        val switchLabel = stringResource(R.string.clipboard_history_switch)
+        Box(Modifier.size(64.dp, 48.dp), contentAlignment = Alignment.Center) {
             Switch(
                 checked = enabled,
                 onCheckedChange = cb.onClipboardEnabled,
@@ -313,67 +402,178 @@ private fun ClipboardPanel(
                         checkedTrackColor = theme.enter.c(),
                         checkedThumbColor = theme.enterText.c(),
                     ),
-                modifier = Modifier.semantics { contentDescription = "clipboard history" },
+                modifier = Modifier.semantics { contentDescription = switchLabel },
             )
         }
-        if (!enabled || clips.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    stringResource(if (enabled) R.string.clipboard_empty else R.string.clipboard_off),
-                    color = theme.hint.c(),
-                    fontSize = 14.sp,
-                )
-            }
-        } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
-                items(clips, key = { it.id }) { clip ->
-                    ClipRow(clip, theme, onPaste = { cb.onText(clip.text, false) }, onPin = {
-                        scope.launch { personal.setPinned(clip.id, !clip.pinned) }
-                    }, onDelete = { scope.launch { personal.deleteClip(clip.id) } })
-                }
-            }
-        }
-        PanelFooter(theme, cb, showSpace = false)
+    }
+}
+
+/** Inline confirmation: a dialog cannot be shown from the keyboard window. */
+@Composable
+private fun ClipClearConfirm(
+    theme: KeyboardTheme,
+    count: Int,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            stringResource(R.string.clipboard_clear_confirm, count),
+            color = theme.text.c(),
+            fontSize = 13.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        val cancel = stringResource(R.string.clipboard_cancel)
+        ClipTextButton(cancel, cancel, theme.text, null, onCancel)
+        val clear = stringResource(R.string.clipboard_clear)
+        ClipTextButton(clear, stringResource(R.string.clipboard_clear_desc), theme.enterText, theme.enter, onConfirm)
     }
 }
 
 @Composable
-private fun ClipRow(
+private fun ClipTextButton(
+    label: String,
+    description: String,
+    textColor: Int,
+    background: Int?,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(vertical = 6.dp)
+            .then(if (background != null) Modifier.background(background.c(), RoundedCornerShape(8.dp)) else Modifier)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = textColor.c(), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ClipEmptyState(
+    theme: KeyboardTheme,
+    title: Int,
+    detail: Int,
+    modifier: Modifier,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(stringResource(title), color = theme.text.c(), fontSize = 14.sp)
+        Text(
+            stringResource(detail),
+            color = theme.hint.c(),
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun ClipCard(
     clip: ClipItem,
     theme: KeyboardTheme,
+    now: Long,
     onPaste: () -> Unit,
     onPin: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Row(
+    val shape = RoundedCornerShape(10.dp)
+    val preview = remember(clip.text) { clip.text.replace(WHITESPACE, " ").trim() }
+    val pasteLabel = stringResource(R.string.clipboard_paste, preview.take(CLIP_SPOKEN_CHARS))
+    Column(
         Modifier
+            .padding(3.dp)
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .background(theme.key.c(), RoundedCornerShape(8.dp))
-            .clickable(onClick = onPaste)
-            .padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(theme.key.c(), shape)
+            .then(if (clip.pinned) Modifier.border(1.5.dp, theme.accent.c(), shape) else Modifier),
     ) {
         Text(
-            clip.text,
+            preview,
             color = theme.text.c(),
             fontSize = 14.sp,
+            lineHeight = 18.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onPaste)
+                    .semantics { contentDescription = pasteLabel }
+                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
         )
-        val pinLabel = stringResource(if (clip.pinned) R.string.clipboard_unpin else R.string.clipboard_pin)
-        Box(
-            Modifier.size(48.dp).clickable(onClick = onPin).semantics { contentDescription = pinLabel },
-            contentAlignment = Alignment.Center,
-        ) { Text(if (clip.pinned) "📌" else "📍", fontSize = 16.sp) }
-        val delLabel = stringResource(R.string.clipboard_delete)
-        Box(
-            Modifier.size(48.dp).clickable(onClick = onDelete).semantics { contentDescription = delLabel },
-            contentAlignment = Alignment.Center,
-        ) { Text("✕", color = theme.hint.c(), fontSize = 16.sp) }
+        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (clip.pinned) stringResource(R.string.clipboard_pinned) else relativeTime(clip.createdAtMs, now),
+                color = (if (clip.pinned) theme.accent else theme.hint).c(),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
+            )
+            ClipIconAction(
+                Icon.PIN,
+                if (clip.pinned) theme.accent else theme.hint,
+                stringResource(if (clip.pinned) R.string.clipboard_unpin else R.string.clipboard_pin),
+                onPin,
+            )
+            ClipIconAction(Icon.CLOSE, theme.hint, stringResource(R.string.clipboard_delete), onDelete)
+        }
     }
 }
+
+@Composable
+private fun relativeTime(
+    createdAtMs: Long,
+    now: Long,
+): String =
+    if (now - createdAtMs < DateUtils.MINUTE_IN_MILLIS) {
+        stringResource(R.string.clipboard_just_now)
+    } else {
+        DateUtils
+            .getRelativeTimeSpanString(createdAtMs, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE)
+            .toString()
+    }
+
+/** A 48 dp action drawing the keyboard's own stroked icon, so it matches the toolbar. */
+@Composable
+private fun ClipIconAction(
+    icon: Icon,
+    tint: Int,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    Box(
+        Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            paint.color = tint
+            drawIntoCanvas { Icons.draw(it.nativeCanvas, icon, size.width / 2, size.height / 2, size.minDimension, paint) }
+        }
+    }
+}
+
+private val CLIP_CARD_MIN_WIDTH = 150.dp
+private const val CLIP_TIME_REFRESH_MS = 30_000L
+private const val CLIP_SPOKEN_CHARS = 80
+private val WHITESPACE = Regex("\\s+")
 
 // ---- Typing-style chooser (REQ-052) ----
 
