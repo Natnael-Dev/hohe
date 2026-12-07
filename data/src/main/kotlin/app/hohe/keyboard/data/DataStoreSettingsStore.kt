@@ -80,6 +80,8 @@ class DataStoreSettingsStore internal constructor(
                 val since = prefs[CLIPBOARD_ENABLED_SINCE]
                 prefs.clear()
                 if (since != null) prefs[CLIPBOARD_ENABLED_SINCE] = since
+                // Keep the file versioned so the one-time upgrade migration cannot run again after a reset.
+                prefs[SettingsCodec.SCHEMA] = SettingsCodec.SCHEMA_VERSION
                 stampClipboardOn(previous, SettingsCodec.decode(prefs), prefs)
             }
         readFailed.set(false)
