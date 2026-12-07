@@ -11,6 +11,7 @@ import app.hohe.keyboard.core.engine.UserDataPort
 import app.hohe.keyboard.core.engine.UserDataSnapshot
 import app.hohe.keyboard.core.field.EnterAction
 import app.hohe.keyboard.core.field.FieldPolicy
+import app.hohe.keyboard.core.field.SuggestMode
 import app.hohe.keyboard.core.input.ShiftState
 import app.hohe.keyboard.core.layout.KeyCodes
 import app.hohe.keyboard.core.layout.KeyboardPage
@@ -271,12 +272,113 @@ class InputControllerTest {
     }
 
     @Test
-    fun languageKeyCommitsSlotZeroFirst() {
+    fun languageKeyKeepsTheWordComposingAndSpaceCommitsAmharicLater() {
         val c = controller()
         c.type("sel")
         c.onKey(KeyCodes.LANGUAGE)
-        assertEquals("ሰላም", editor.text.toString())
+        // nothing committed: the Latin letters are still the composing word
         assertEquals(TypingLanguage.ENGLISH, c.state.language)
+        assertEquals("Sel", c.composingText)
+        assertEquals("Sel", editor.text.toString())
+        assertTrue(editor.composingStart >= 0)
+        // the bar now shows the English view of the same word
+        assertEquals("Sel", c.state.strip.forInput)
+        assertEquals(
+            listOf("Sel"),
+            c.state.strip.items
+                .map { it.text },
+        )
+        // back to Amharic, continue the same word, then space commits Amharic slot 0
+        c.onKey(KeyCodes.LANGUAGE)
+        c.type("am")
+        assertEquals("Selam", c.composingText)
+        assertEquals(
+            "ሰላም",
+            c.state.strip.items
+                .first()
+                .text,
+        )
+        c.onKey(KeyCodes.SPACE)
+        assertEquals("ሰላም ", editor.text.toString())
+        assertEquals("ሰላም", user.picks["selam"])
+        assertTrue(user.english.isEmpty())
+    }
+
+    @Test
+    fun wordStartedInEnglishIsCommittedAsAmharicAfterToggle() {
+        val c = controller()
+        c.onKey(KeyCodes.LANGUAGE)
+        c.type("sel")
+        c.onKey(KeyCodes.LANGUAGE)
+        assertEquals(TypingLanguage.AMHARIC, c.state.language)
+        assertEquals(
+            "ሰላም",
+            c.state.strip.items
+                .first()
+                .text,
+        )
+        c.onKey(KeyCodes.SPACE)
+        assertEquals("ሰላም ", editor.text.toString())
+        assertTrue(user.english.isEmpty())
+    }
+
+    @Test
+    fun languageKeyWithNothingComposingOnlySwitches() {
+        val c = controller()
+        c.onKey(KeyCodes.LANGUAGE)
+        assertEquals(TypingLanguage.ENGLISH, c.state.language)
+        assertEquals("", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+        assertTrue(c.composingText.isEmpty())
+        assertTrue(c.state.strip.showsToolbar)
+    }
+
+    @Test
+    fun languageKeyCommitsWhenTheNewLanguageCannotCompose() {
+        val c = controller()
+        // English composes only with suggestions; Amharic lookup still composes here.
+        c.startInput(normal.copy(suggestions = SuggestMode.OFF))
+        c.type("sel")
+        assertEquals("Sel", c.composingText)
+        c.onKey(KeyCodes.LANGUAGE)
+        assertEquals(TypingLanguage.ENGLISH, c.state.language)
+        assertTrue(c.composingText.isEmpty())
+        assertEquals(-1, editor.composingStart)
+        assertEquals("ሰላም", editor.text.toString())
+        assertTrue(c.state.strip.showsToolbar)
+    }
+
+    @Test
+    fun chooserLanguageChangeKeepsTheWordComposing() {
+        val c = controller()
+        c.type("sel")
+        c.chooseLanguage(TypingLanguage.ENGLISH)
+        assertEquals(TypingLanguage.ENGLISH, c.state.language)
+        assertEquals(Panel.NONE, c.state.panel)
+        assertEquals("Sel", c.composingText)
+        c.chooseLanguage(TypingLanguage.AMHARIC)
+        c.onKey(KeyCodes.SPACE)
+        assertEquals("ሰላም ", editor.text.toString())
+    }
+
+    @Test
+    fun lateResultFromTheOldLanguageIsDroppedAfterToggle() {
+        val sched = ManualScheduler()
+        val c = controller(sched)
+        c.type("sel")
+        c.onKey(KeyCodes.LANGUAGE)
+        sched.runAll()
+        assertEquals(
+            listOf("Sel"),
+            c.state.strip.items
+                .map { it.text },
+        )
+        assertEquals(
+            StripItemKind.TYPED,
+            c.state.strip.items
+                .single()
+                .kind,
+        )
     }
 
     @Test

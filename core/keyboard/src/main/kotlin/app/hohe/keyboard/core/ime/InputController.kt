@@ -105,7 +105,11 @@ class InputController(
         get() = language == TypingLanguage.AMHARIC && policy.amharicLookup
 
     private val composingAllowed: Boolean
-        get() = policy.composing && (amharicActive || policy.suggestions != SuggestMode.OFF)
+        get() = composingAllowedFor(language)
+
+    private fun composingAllowedFor(lang: TypingLanguage): Boolean =
+        policy.composing &&
+            ((lang == TypingLanguage.AMHARIC && policy.amharicLookup) || policy.suggestions != SuggestMode.OFF)
 
     private val usePersonalData: Boolean
         get() = policy.suggestions == SuggestMode.ON && policy.learning
@@ -486,13 +490,25 @@ class InputController(
         if (nextWords) requestNextWords()
     }
 
+    /**
+     * Switches the typing language. A word being composed stays in composition so the user can
+     * finish it in the new language; it is committed later by space, punctuation, Enter, a panel
+     * or a cursor move, in whichever language is active then. If the new language cannot compose
+     * in this field, the word is committed first (as slot 0 of the old language), so no orphan
+     * composing text is left behind.
+     */
     private fun toggleLanguage() {
-        // Any key outside [a-z'] commits slot 0 first (engine spec §3.7).
-        commitComposing(Trigger.SEPARATOR)
-        language = if (language == TypingLanguage.AMHARIC) TypingLanguage.ENGLISH else TypingLanguage.AMHARIC
+        val target = if (language == TypingLanguage.AMHARIC) TypingLanguage.ENGLISH else TypingLanguage.AMHARIC
+        if (composing.isNotEmpty() && !composingAllowedFor(target)) commitComposing(Trigger.SEPARATOR)
+        language = target
+        // Drop the old language's bar first: its items must never be committed under the new one.
         strip = StripState.TOOLBAR
         onLanguageChanged(language)
         rebuildLayout()
+        if (composing.isNotEmpty()) {
+            editor.setComposingText(composing.toString())
+            requestSuggestions()
+        }
     }
 
     private fun switchPage(target: KeyboardPage) {

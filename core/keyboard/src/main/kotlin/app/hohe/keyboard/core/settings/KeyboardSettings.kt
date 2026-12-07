@@ -52,7 +52,7 @@ data class KeyboardSettings(
     // Emojis, numbers and symbols
     val emojiRow: Boolean = true,
     val emojiSuggestions: Boolean = true,
-    val numberRow: Boolean = false,
+    val numberRow: Boolean = true,
     val longPressForSymbols: Boolean = true,
     // Typing
     val longPressDelayMs: Int = 300,
