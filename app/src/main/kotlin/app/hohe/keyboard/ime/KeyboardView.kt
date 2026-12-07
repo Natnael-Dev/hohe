@@ -75,7 +75,19 @@ class KeyboardView(
     private val rect = RectF()
 
     // ---- touch tracking ----
-    private enum class Mode { NONE, KEY, MORE_KEYS, SPACE_SLIDE, DELETE_SWIPE, REPEAT, CONSUMED }
+    internal enum class Mode { NONE, KEY, MORE_KEYS, SPACE_SLIDE, DELETE_SWIPE, REPEAT, CONSUMED }
+
+    /** What a second finger landing does to the finger already down. */
+    internal enum class PointerHandoff {
+        /** Shift is held: the new key is typed at once and shift stays down. */
+        CHORD,
+
+        /** The first key is committed (or its repeat stopped) and the new finger takes over. */
+        COMMIT_FIRST,
+
+        /** A deliberate gesture (panel, space slide, delete swipe) keeps the touch. */
+        KEEP_FIRST,
+    }
 
     private class Pointer(
         val id: Int,
@@ -370,22 +382,22 @@ class KeyboardView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> down(event.getPointerId(idx), event.getX(idx), event.getY(idx))
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // Two-thumb typing: a pending letter commits as soon as the second finger lands.
-                // Any other active gesture (space slide, delete swipe, long-press panel) keeps the
-                // first pointer and the extra finger is ignored, so that gesture finishes normally.
                 val p = active
-                if (p == null) {
-                    down(event.getPointerId(idx), event.getX(idx), event.getY(idx))
-                } else if (p.mode == Mode.KEY && p.key.key.style == KeyStyle.LETTER) {
-                    release(p, p.downX, p.downY)
-                    down(event.getPointerId(idx), event.getX(idx), event.getY(idx))
-                } else if (p.key.key.code == KeyCodes.SHIFT) {
-                    // Shift held + letter: type the letter now; shift stays down for chording.
-                    val rk = keyAt(event.getX(idx), event.getY(idx))
-                    if (rk != null && rk.key.style == KeyStyle.LETTER) {
-                        listener?.onKeyDown(rk.key.code)
-                        listener?.onKey(rk.key.code, "")
+                when (if (p == null) null else handoffFor(p.mode, p.key.key.code)) {
+                    null -> down(event.getPointerId(idx), event.getX(idx), event.getY(idx))
+                    PointerHandoff.COMMIT_FIRST -> {
+                        release(p!!, p.downX, p.downY)
+                        down(event.getPointerId(idx), event.getX(idx), event.getY(idx))
                     }
+                    PointerHandoff.CHORD -> {
+                        // Shift held + another key: type it now; shift stays down for chording.
+                        val rk = keyAt(event.getX(idx), event.getY(idx))
+                        if (rk != null && rk.key.code != KeyCodes.SHIFT) {
+                            listener?.onKeyDown(rk.key.code)
+                            listener?.onKey(rk.key.code, "")
+                        }
+                    }
+                    PointerHandoff.KEEP_FIRST -> Unit
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -586,6 +598,23 @@ class KeyboardView(
     }
 
     companion object {
+        /**
+         * Two-thumb typing: any key still down when the next finger lands is committed first (in
+         * press order), so no key is dropped. Only shift chords, and only a gesture already in
+         * progress keeps the touch and ignores the extra finger.
+         */
+        internal fun handoffFor(
+            firstMode: Mode,
+            firstCode: Int,
+        ): PointerHandoff =
+            when {
+                firstCode == KeyCodes.SHIFT && firstMode == Mode.KEY -> PointerHandoff.CHORD
+                firstMode in COMMITTABLE -> PointerHandoff.COMMIT_FIRST
+                else -> PointerHandoff.KEEP_FIRST
+            }
+
+        private val COMMITTABLE = setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE)
+
         const val REPEAT_START_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L
         const val SHIFT_LOCK_MS = 1200L
