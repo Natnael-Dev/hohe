@@ -57,6 +57,21 @@ class LayoutFactoryTest {
     }
 
     @Test
+    fun numberRowIsOnByDefaultInBothLanguages() {
+        for (language in TypingLanguage.values()) {
+            val l = LayoutFactory.build(KeyboardPage.LETTERS, text, KeyboardSettings(), language)
+            assertEquals("$language rows", 5, l.rows.size)
+            assertEquals("1234567890", l.rows[0].keys.joinToString("") { it.label })
+        }
+    }
+
+    @Test
+    fun numberRowCanBeTurnedOff() {
+        val off = LayoutFactory.build(KeyboardPage.LETTERS, text, KeyboardSettings(numberRow = false), TypingLanguage.AMHARIC)
+        assertEquals(4, off.rows.size)
+    }
+
+    @Test
     fun numericFieldsGetTheNumberPad() {
         val num = LayoutFactory.build(KeyboardPage.LETTERS, FieldPolicy.classify(2, 0), KeyboardSettings(), TypingLanguage.AMHARIC)
         assertEquals(LayoutSet.NUMBER, num.id)

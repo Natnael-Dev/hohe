@@ -14,7 +14,7 @@ class KeyboardSettingsTest {
         assertEquals(50, s.soundLevel)
         assertTrue(s.vibrate)
         assertTrue(s.emojiRow)
-        assertFalse(s.numberRow)
+        assertTrue(s.numberRow)
         assertTrue(s.longPressForSymbols)
         assertEquals(300, s.longPressDelayMs)
         assertTrue(s.selectSuggestionWithSpace)

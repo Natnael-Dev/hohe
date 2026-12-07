@@ -148,7 +148,7 @@ class SettingsStoreTest {
                 vibrationMs = 20,
                 emojiRow = false,
                 emojiSuggestions = false,
-                numberRow = true,
+                numberRow = false,
                 longPressForSymbols = false,
                 longPressDelayMs = 500,
                 selectSuggestionWithSpace = false,
