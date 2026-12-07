@@ -679,6 +679,29 @@ class InputControllerTest {
     }
 
     @Test
+    fun accentedLetterFromLongPressStaysInTheWord() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.type("caf")
+        c.onText("é") // long-press panel item
+        assertEquals("Café", c.composingText)
+        assertEquals("Café", editor.text.toString())
+        assertTrue(user.english.isEmpty()) // no "Caf" fragment learned
+        c.onKey(KeyCodes.SPACE)
+        assertEquals("Café ", editor.text.toString())
+        assertEquals(listOf("Café"), user.english.map { it.first })
+    }
+
+    @Test
+    fun accentedLetterCanStartAWord() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.onKey('é'.code)
+        c.type("cole")
+        assertEquals("École", c.composingText)
+    }
+
+    @Test
     fun emailFieldNeverGetsAutoSpaceAfterPunctuation() {
         val c = controller()
         c.startInput(FieldPolicy.classify(text or FieldPolicy.TEXT_VARIATION_EMAIL_ADDRESS, 0))

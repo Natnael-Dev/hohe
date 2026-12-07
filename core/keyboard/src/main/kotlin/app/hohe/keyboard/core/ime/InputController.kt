@@ -343,13 +343,14 @@ class InputController(
         neighbours: String,
     ) {
         var text = String(Character.toChars(code))
-        val asciiLetter = code in 'a'.code..'z'.code || code in 'A'.code..'Z'.code
+        // Any Latin letter joins the word, including accented ones from long-press ("caf" + "é").
+        val latinLetter = Character.isLetter(code) && Character.UnicodeScript.of(code) == Character.UnicodeScript.LATIN
         if (page == KeyboardPage.LETTERS && Character.isLetter(code) && (shift.isUppercase || shiftHeld)) {
             if (shiftHeld) chorded = true
             text = text.uppercase()
         }
         val joinsWord =
-            composingAllowed && (asciiLetter || (code == '\''.code && composing.isNotEmpty()))
+            composingAllowed && (latinLetter || (code == '\''.code && composing.isNotEmpty()))
         if (joinsWord) {
             composing.append(text)
             proximity.add(neighbours.lowercase())
