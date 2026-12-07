@@ -617,7 +617,7 @@ class KeyboardView(
         /** Keys typed while shift is held (chording): letters only, as before two-thumb handoff. */
         internal fun chordsWithShift(style: KeyStyle): Boolean = style == KeyStyle.LETTER
 
-        private val COMMITTABLE =setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE)
+        private val COMMITTABLE = setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE)
 
         const val REPEAT_START_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L
