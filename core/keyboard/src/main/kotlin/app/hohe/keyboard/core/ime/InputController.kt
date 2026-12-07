@@ -349,8 +349,12 @@ class InputController(
         neighbours: String,
     ) {
         var text = String(Character.toChars(code))
-        // Any Latin letter joins the word, including accented ones from long-press ("caf" + "é").
-        val latinLetter = Character.isLetter(code) && Character.UnicodeScript.of(code) == Character.UnicodeScript.LATIN
+        val asciiLetter = code in 'a'.code..'z'.code || code in 'A'.code..'Z'.code
+        // In English any Latin letter joins the word, including accented ones from long-press
+        // ("caf" + "é"). Amharic lookup reads only a-z, so there an accented letter ends the word.
+        val latinLetter =
+            asciiLetter ||
+                (!amharicActive && Character.isLetter(code) && Character.UnicodeScript.of(code) == Character.UnicodeScript.LATIN)
         if (page == KeyboardPage.LETTERS && Character.isLetter(code) && (shift.isUppercase || shiftHeld)) {
             if (shiftHeld) chorded = true
             text = text.uppercase()
@@ -367,7 +371,8 @@ class InputController(
             return
         }
         editor.beginBatch()
-        commitComposing(Trigger.SEPARATOR)
+        // A letter that cannot join cuts the word mid-spelling: commit it, but never learn the fragment.
+        commitComposing(Trigger.SEPARATOR, learn = !Character.isLetter(code))
         if (text in AUTO_SPACE_PUNCTUATION) {
             val before = editor.textBeforeCursor(2)
             val swapped = weakSpace && before.endsWith(" ")
@@ -462,16 +467,19 @@ class InputController(
     }
 
     /** Commits the composing word. In Amharic mode, space/separators commit exactly slot 0 (REQ-021a). */
-    private fun commitComposing(trigger: Trigger) {
+    private fun commitComposing(
+        trigger: Trigger,
+        learn: Boolean = true,
+    ) {
         if (composing.isEmpty()) return
         val latin = composing.toString()
         if (amharicActive) {
             val word = if (settings.selectSuggestionWithSpace) primaryFor(latin) ?: latin else latin
             editor.commitText(word)
-            if (word != latin) recordAmharic(latin, word)
+            if (learn && word != latin) recordAmharic(latin, word)
         } else {
             editor.commitText(latin)
-            recordEnglish(latin)
+            if (learn) recordEnglish(latin)
         }
         composing.clear()
         proximity.clear()

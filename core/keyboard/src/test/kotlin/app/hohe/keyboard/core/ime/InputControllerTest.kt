@@ -766,6 +766,20 @@ class InputControllerTest {
     }
 
     @Test
+    fun accentedLetterEndsTheWordInAmharicModeWithoutLearningTheFragment() {
+        val c = controller()
+        assertEquals(TypingLanguage.AMHARIC, c.state.language)
+        c.type("caf")
+        c.onText("é") // long-press panel item
+        c.onKey(KeyCodes.SPACE)
+        // slot 0 for "caf" is committed, then the accented letter is kept as typed
+        assertEquals("T(caf)é ", editor.text.toString())
+        assertTrue(c.composingText.isEmpty())
+        assertTrue(user.picks.isEmpty()) // nothing learned under "caf"
+        assertTrue(user.english.isEmpty())
+    }
+
+    @Test
     fun accentedLetterCanStartAWord() {
         val c = controller()
         c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
