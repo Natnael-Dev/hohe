@@ -1,5 +1,7 @@
 package app.hohe.keyboard.core.clipboard
 
+import java.security.MessageDigest
+
 /**
  * What the keyboard read from the system clipboard, stripped of Android types so the capture
  * rules can be unit tested (REQ-063/064, REQ-017).
@@ -155,4 +157,17 @@ object ClipCapture {
         currentTimestampMs: Long?,
         currentKey: String?,
     ): String? = if (currentTimestampMs != null && !isKnownTimestamp(currentTimestampMs)) currentKey else null
+
+    /**
+     * Key for a clip without a timestamp: SHA-256 (hex) of `label|mimes`. Hashed because some apps
+     * put the copied text in the label, and the key is persisted.
+     */
+    fun clipKey(
+        label: CharSequence?,
+        mimeTypes: List<String>,
+    ): String {
+        val raw = "$label|${mimeTypes.joinToString(",")}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
 }

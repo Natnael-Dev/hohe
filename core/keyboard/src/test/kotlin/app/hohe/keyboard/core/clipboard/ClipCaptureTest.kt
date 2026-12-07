@@ -146,6 +146,26 @@ class ClipCaptureTest {
     }
 
     @Test
+    fun clipBeforeStoreStampIsMarkedSeenEvenWithHistoryOnNow() {
+        // F1: history turned on from the app at 5 000 (store stamp) while the keyboard was not running;
+        // the clip was copied at 4 000 while history was off. History is on now: still never saved.
+        assertEquals(ClipAction.MARK_SEEN, action(enabled = true, field = true, ts = 4_000L, enabledSince = 5_000L))
+        assertEquals(ClipAction.MARK_SEEN, action(enabled = true, ts = 4_999L, enabledSince = 5_000L))
+        assertEquals(ClipAction.READ, action(enabled = true, ts = 5_000L, enabledSince = 5_000L))
+    }
+
+    @Test
+    fun unknownClipKeyIsAHashNotTheLabel() {
+        val key = ClipCapture.clipKey("my secret note", listOf("text/plain"))
+        assertEquals(64, key.length)
+        assertTrue(key.all { it in '0'..'9' || it in 'a'..'f' })
+        assertFalse(key.contains("secret"))
+        assertEquals(key, ClipCapture.clipKey("my secret note", listOf("text/plain")))
+        assertFalse(key == ClipCapture.clipKey("other", listOf("text/plain")))
+        assertFalse(key == ClipCapture.clipKey("my secret note", listOf("text/html")))
+    }
+
+    @Test
     fun historyTurnedOnOnlyOnOffToOn() {
         assertTrue(ClipCapture.historyTurnedOn(previous = false, current = true))
         assertFalse(ClipCapture.historyTurnedOn(previous = true, current = true))
