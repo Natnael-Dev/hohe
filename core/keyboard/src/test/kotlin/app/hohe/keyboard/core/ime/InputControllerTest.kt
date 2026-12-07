@@ -45,6 +45,18 @@ class FakeEditor : EditorPort {
         composingStart = -1
     }
 
+    override fun finishComposingAs(
+        text: String,
+        expected: String,
+    ): Boolean {
+        val start = composingStart
+        composingStart = -1
+        if (start < 0 || this.text.substring(start) != expected) return false
+        this.text.setLength(start)
+        this.text.append(text)
+        return true
+    }
+
     override fun commitText(text: String) {
         if (composingStart >= 0) {
             this.text.setLength(composingStart)
@@ -676,6 +688,67 @@ class InputControllerTest {
         c.type("t")
         c.onKey(KeyCodes.SPACE)
         assertEquals("ት ", editor.text.toString())
+    }
+
+    @Test
+    fun keyboardHidingConvertsTheAmharicWord() {
+        val c = controller()
+        c.type("selam")
+        c.finishInput()
+        assertEquals("ሰላም", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+        assertTrue(c.composingText.isEmpty())
+        assertEquals("ሰላም", user.picks["selam"])
+    }
+
+    @Test
+    fun externalCursorMoveConvertsTheAmharicWord() {
+        val sched = ManualScheduler()
+        val c = controller(sched)
+        c.type("selam") // result still pending: slot 0 is computed synchronously
+        c.onExternalCursorMove()
+        assertEquals("ሰላም", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+        assertTrue(c.composingText.isEmpty())
+        assertTrue(c.state.strip.showsToolbar)
+    }
+
+    @Test
+    fun wordTheAppAlreadyRemovedIsNotPutBack() {
+        val c = controller()
+        c.type("selam")
+        // the app's Send button read the field and cleared it
+        editor.text.setLength(0)
+        editor.composingStart = -1
+        c.onExternalCursorMove()
+        assertEquals("", editor.text.toString())
+        assertTrue(user.picks.isEmpty())
+    }
+
+    @Test
+    fun englishWordIsLeftAsTypedWhenTheKeyboardHides() {
+        val c = controller()
+        c.onKey(KeyCodes.LANGUAGE)
+        c.type("helo")
+        c.finishInput()
+        assertEquals("Helo", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+    }
+
+    @Test
+    fun latinIsKeptWhenSlotZeroIsUnavailable() {
+        val engines =
+            object : EngineProvider {
+                override val amharic: AmharicEngine? = null
+                override val english: EnglishEngine? = null
+                override val emoji: EmojiSuggester? = null
+            }
+        val c = InputController(editor, host, clock, engines, { user })
+        c.startInput(normal)
+        c.type("selam")
+        c.finishInput()
+        assertEquals("Selam", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
     }
 
     @Test

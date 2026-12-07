@@ -211,6 +211,8 @@ class HoheInputMethodService :
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         editor.selStart = newSelStart
         editor.selEnd = newSelEnd
+        editor.composingStart = candidatesStart
+        editor.composingEnd = candidatesEnd
         val ownEdit = editor.consumeOwnSelectionUpdate()
         val composing = controller.composingText.isNotEmpty()
         if (composing) {

@@ -142,9 +142,12 @@ class InputController(
         publish()
     }
 
-    /** The field lost focus or the keyboard hides; leave what the user sees in the field. */
+    /**
+     * The field lost focus or the keyboard hides. An Amharic word being composed becomes its
+     * slot-0 Ethiopic word, as space would do; anything else is left as the user sees it.
+     */
     fun finishInput() {
-        if (composing.isNotEmpty()) editor.finishComposingText()
+        if (composing.isNotEmpty()) finishComposingInField()
         composing.clear()
         proximity.clear()
         requestId++
@@ -152,10 +155,13 @@ class InputController(
         panel = Panel.NONE
     }
 
-    /** The cursor moved without us (tap in the field, app edit): stop composing. */
+    /**
+     * The cursor moved without us (tap in the field, app edit): stop composing. An Amharic word
+     * still in the field becomes its slot-0 Ethiopic word, as in [finishInput].
+     */
     fun onExternalCursorMove() {
         if (composing.isNotEmpty()) {
-            editor.finishComposingText()
+            finishComposingInField()
             composing.clear()
             proximity.clear()
             requestId++
@@ -471,6 +477,24 @@ class InputController(
         proximity.clear()
         requestId++
         if (trigger != Trigger.SPACE) weakSpace = false
+    }
+
+    /**
+     * Ends composition that was not ended by a key (keyboard hidden, focus lost, cursor moved).
+     * Runs synchronously on the caller's (main) thread. In Amharic mode the composing Latin is
+     * swapped for slot 0 when the field still holds it; if slot 0 is unavailable, or the app has
+     * already removed the word, the field is left as it is (Latin).
+     */
+    private fun finishComposingInField() {
+        val latin = composing.toString()
+        if (amharicActive && settings.selectSuggestionWithSpace) {
+            val word = primaryFor(latin)
+            if (word != null && word != latin) {
+                if (editor.finishComposingAs(word, latin)) recordAmharic(latin, word)
+                return
+            }
+        }
+        editor.finishComposingText()
     }
 
     /**

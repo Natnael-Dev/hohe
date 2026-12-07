@@ -20,6 +20,18 @@ interface EditorPort {
 
     fun finishComposingText()
 
+    /**
+     * Replaces the composing text with [text] and finishes composing, leaving the user's cursor or
+     * selection where it is (shifted for the length change when it sits after the word). Only acts
+     * if the field still holds the composing word [expected]; otherwise it just finishes composing
+     * and returns false, so text the app already removed (e.g. after its Send button) is never
+     * put back.
+     */
+    fun finishComposingAs(
+        text: String,
+        expected: String,
+    ): Boolean
+
     fun commitText(text: String)
 
     /** Deletes the selection, or one user-perceived character before the cursor. */
