@@ -17,8 +17,8 @@ data class ClipSnapshot(
     val timestampMs: Long,
 )
 
-/** What the catch-up read does with the current system clip. */
-enum class CatchUpAction {
+/** What the listener or the catch-up read does with the current system clip. */
+enum class ClipAction {
     /** Nothing to do: no clip, or this clip was already judged. */
     IGNORE,
 
@@ -85,13 +85,27 @@ object ClipCapture {
     }
 
     /**
+     * Decides the listener path (a copy just happened). With history off, or while the keyboard is
+     * shown in a field that forbids capture, the clip is marked seen without reading it (REQ-017).
+     * Reading while the keyboard is hidden is unchanged pending an owner decision.
+     */
+    fun listenerAction(
+        clipboardEnabled: Boolean,
+        keyboardShown: Boolean,
+        fieldAllowsCapture: Boolean,
+    ): ClipAction = if (!clipboardEnabled || (keyboardShown && !fieldAllowsCapture)) ClipAction.MARK_SEEN else ClipAction.READ
+
+    /**
      * Decides the catch-up read, run when the keyboard or the clipboard panel opens.
      *
      * A clip met while history is off, or while a private field is focused, is marked seen, so
-     * turning history on or moving to a normal field never saves it afterwards.
+     * turning history on or moving to a normal field never saves it afterwards. A clip copied
+     * before history was last turned on ([enabledSinceMs]) is marked seen too: it was copied while
+     * history was off, even if the keyboard process was not running then.
      *
-     * Unknown timestamps cannot be remembered, so such a clip is judged at most once per process
-     * start ([unknownJudged]); after a restart it may be judged again (documented limit).
+     * Clips without a timestamp are told apart by a description key ([clipKey], no text read);
+     * one already judged ([lastUnknownKey]) is ignored. Two different unknown-timestamp clips with
+     * the same key cannot be told apart (documented limit).
      *
      * @param timestampMs the current clip's timestamp from its description, or null when there is no
      *   clip or the platform denied the description.
@@ -100,20 +114,29 @@ object ClipCapture {
         clipboardEnabled: Boolean,
         fieldAllowsCapture: Boolean,
         timestampMs: Long?,
+        clipKey: String?,
         lastSeenTimestampMs: Long,
-        unknownJudged: Boolean,
+        lastUnknownKey: String?,
+        enabledSinceMs: Long,
         nowMs: Long,
-    ): CatchUpAction {
-        if (timestampMs == null) return CatchUpAction.IGNORE
+    ): ClipAction {
+        if (timestampMs == null) return ClipAction.IGNORE
         if (!isKnownTimestamp(timestampMs)) {
-            if (unknownJudged) return CatchUpAction.IGNORE
+            if (clipKey == lastUnknownKey) return ClipAction.IGNORE
         } else {
-            if (timestampMs == lastSeenTimestampMs) return CatchUpAction.IGNORE
-            if (nowMs - timestampMs > CATCH_UP_MAX_AGE_MS) return CatchUpAction.MARK_SEEN
+            if (timestampMs == lastSeenTimestampMs) return ClipAction.IGNORE
+            if (nowMs - timestampMs > CATCH_UP_MAX_AGE_MS) return ClipAction.MARK_SEEN
+            if (timestampMs < enabledSinceMs) return ClipAction.MARK_SEEN
         }
-        if (!clipboardEnabled || !fieldAllowsCapture) return CatchUpAction.MARK_SEEN
-        return CatchUpAction.READ
+        if (!clipboardEnabled || !fieldAllowsCapture) return ClipAction.MARK_SEEN
+        return ClipAction.READ
     }
+
+    /** True when history went from off to on; the current clip is then marked seen. */
+    fun historyTurnedOn(
+        previous: Boolean?,
+        current: Boolean,
+    ): Boolean = previous == false && current
 
     /**
      * Last-seen value at process start. On first run ([stored] is null) it is seeded from the
@@ -123,4 +146,13 @@ object ClipCapture {
         stored: Long?,
         currentTimestampMs: Long?,
     ): Long = stored ?: currentTimestampMs?.takeIf { isKnownTimestamp(it) } ?: NO_CLIP
+
+    /**
+     * On first run, a current clip without a timestamp is recorded as judged by its key, so it is
+     * not imported either. Returns null when the timestamp is known (the timestamp seeds instead).
+     */
+    fun firstRunUnknownKey(
+        currentTimestampMs: Long?,
+        currentKey: String?,
+    ): String? = if (currentTimestampMs != null && !isKnownTimestamp(currentTimestampMs)) currentKey else null
 }
