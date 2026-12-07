@@ -107,9 +107,6 @@ class HoheInputMethodService :
     /** Description key of the last judged clip that had no timestamp, persisted. */
     private var lastUnknownClipKey: String? = null
 
-    /** When clipboard history was last turned on; older clips are never saved by the catch-up. */
-    private var clipEnabledSinceMs = 0L
-
     /** True when the last read was denied by the platform; the panel then asks to copy again. */
     private val clipReadBlocked = MutableStateFlow(false)
 
@@ -146,7 +143,16 @@ class HoheInputMethodService :
                 settings = s
                 theme = resolveTheme(s)
                 controller.applySettings(s)
-                onClipboardSetting(s.clipboardEnabled)
+            }
+        }
+        scope.launch {
+            // History turned on while this process runs: the current clip was met while it was off.
+            // (Turned on while the process was dead: the store's enabledSinceMs stamp covers it.)
+            var previous: Boolean? = null
+            settingsStore.clipboardState.collect { st ->
+                if (st == null) return@collect
+                if (ClipCapture.historyTurnedOn(previous, st.enabled)) markCurrentClipSeen()
+                previous = st.enabled
             }
         }
         scope.launch { personal.emojiRecents.collect { emojiRow?.bind(visibleRecents(it), theme) } }
@@ -349,11 +355,13 @@ class HoheInputMethodService :
      */
     private fun captureClip() {
         val cm = clipboardManager ?: return
+        // Until the real setting has loaded from disk: do not read and do not mark seen.
+        val st = settingsStore.clipboardState.value ?: return
         val ts = currentClipTimestamp(cm)
         // Never read while a password or other private field is focused (REQ-017, D-034 Q7).
         val action =
             ClipCapture.listenerAction(
-                clipboardEnabled = settings.clipboardEnabled,
+                clipboardEnabled = st.enabled,
                 keyboardShown = isInputViewShown,
                 fieldAllowsCapture = controller.policy.clipboardCapture,
             )
@@ -372,17 +380,18 @@ class HoheInputMethodService :
      */
     private fun catchUpClip() {
         val cm = clipboardManager ?: return
+        val st = settingsStore.clipboardState.value ?: return
         val ts = currentClipTimestamp(cm)
         val key = clipKey(cm)
         val action =
             ClipCapture.catchUpAction(
-                clipboardEnabled = settings.clipboardEnabled,
+                clipboardEnabled = st.enabled,
                 fieldAllowsCapture = controller.policy.clipboardCapture,
                 timestampMs = ts,
                 clipKey = key,
                 lastSeenTimestampMs = lastSeenClipTs,
                 lastUnknownKey = lastUnknownClipKey,
-                enabledSinceMs = clipEnabledSinceMs,
+                enabledSinceMs = st.enabledSinceMs,
                 nowMs = System.currentTimeMillis(),
             )
         when (action) {
@@ -395,40 +404,19 @@ class HoheInputMethodService :
     /** Marks the current clip seen from its description only; the content is never read. */
     private fun markCurrentClipSeen() {
         val cm = clipboardManager ?: return
+        if (settingsStore.clipboardState.value == null) return
         markClipSeen(currentClipTimestamp(cm), clipKey(cm))
-    }
-
-    /**
-     * Called for every settings value. When history goes from off to on, the current clip (copied
-     * while history was off) is marked seen and the switch-on time is persisted, so the catch-up
-     * never saves an older clip even if the keyboard process was dead when it was copied. If history
-     * was turned on in the app while this process was dead, the time recorded is this process's
-     * first settings value, which is later than the real switch-on: clips copied in between are
-     * skipped (the more private side).
-     */
-    private fun onClipboardSetting(enabled: Boolean) {
-        val prefs = clipPrefs()
-        val previous = if (prefs.contains(KEY_CLIP_ENABLED)) prefs.getBoolean(KEY_CLIP_ENABLED, true) else null
-        if (previous == enabled) return
-        val edit = prefs.edit().putBoolean(KEY_CLIP_ENABLED, enabled)
-        if (ClipCapture.historyTurnedOn(previous, enabled)) {
-            clipEnabledSinceMs = System.currentTimeMillis()
-            edit.putLong(KEY_CLIP_ENABLED_SINCE, clipEnabledSinceMs)
-            markCurrentClipSeen()
-        }
-        edit.apply()
     }
 
     private fun clipPrefs() = getSharedPreferences(CLIP_PREFS, MODE_PRIVATE)
 
     private fun currentClipTimestamp(cm: ClipboardManager): Long? = runCatching { cm.primaryClipDescription?.timestamp }.getOrNull()
 
-    /** Identifies a clip without a timestamp by its description (label and MIME types), never its text. */
+    /** Identifies a clip without a timestamp by a hash of its description, never its text. */
     private fun clipKey(cm: ClipboardManager): String? =
         runCatching {
             cm.primaryClipDescription?.let { d ->
-                val mimes = (0 until d.mimeTypeCount).joinToString(",") { d.getMimeType(it) }
-                "${d.label}|$mimes"
+                ClipCapture.clipKey(d.label, (0 until d.mimeTypeCount).map { d.getMimeType(it) })
             }
         }.getOrNull()
 
@@ -442,7 +430,6 @@ class HoheInputMethodService :
         val currentTs = cm?.let(::currentClipTimestamp)
         lastSeenClipTs = ClipCapture.initialLastSeen(stored, currentTs)
         lastUnknownClipKey = prefs.getString(KEY_LAST_UNKNOWN_CLIP, null)
-        clipEnabledSinceMs = prefs.getLong(KEY_CLIP_ENABLED_SINCE, 0L)
         if (stored == null) {
             val edit = prefs.edit().putLong(KEY_LAST_SEEN_CLIP, lastSeenClipTs)
             ClipCapture.firstRunUnknownKey(currentTs, cm?.let(::clipKey))?.let { key ->
@@ -456,7 +443,8 @@ class HoheInputMethodService :
     /**
      * Records a clip as judged. A known timestamp is persisted, so a deleted or cleared clip is not
      * saved again after a restart. A clip without a timestamp is recorded by its description key, so
-     * each such clip is judged once and a later, different one is still judged.
+     * each such clip is judged once and a later, different one is still judged. Runs on the main
+     * thread (listener and IME callbacks), so the write uses apply(), not a blocking commit().
      */
     private fun markClipSeen(
         ts: Long?,
@@ -500,7 +488,7 @@ class HoheInputMethodService :
                 timestampMs = desc.timestamp,
             )
         val text = snap.text
-        if (ClipCapture.shouldCapture(settings.clipboardEnabled, true, ClipCapture.isSensitive(snap), text)) {
+        if (ClipCapture.shouldCapture(settingsStore.clipboardState.value?.enabled == true, true, ClipCapture.isSensitive(snap), text)) {
             personal.addClip(text!!, sensitive = false)
         }
     }
@@ -593,7 +581,5 @@ class HoheInputMethodService :
         const val CLIP_PREFS = "clipboard_state"
         const val KEY_LAST_SEEN_CLIP = "last_seen_clip_ts"
         const val KEY_LAST_UNKNOWN_CLIP = "last_unknown_clip_key"
-        const val KEY_CLIP_ENABLED = "clipboard_enabled_last"
-        const val KEY_CLIP_ENABLED_SINCE = "clipboard_enabled_since_ms"
     }
 }
