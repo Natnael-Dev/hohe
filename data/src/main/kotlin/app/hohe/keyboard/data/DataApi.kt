@@ -12,11 +12,28 @@ import kotlinx.coroutines.flow.StateFlow
 interface SettingsStore {
     val settings: StateFlow<KeyboardSettings>
 
+    /**
+     * Clipboard-history state from disk, or null until the first real DataStore value has loaded
+     * (no defaults), so the keyboard never reads or judges a clip on an assumed setting.
+     */
+    val clipboardState: StateFlow<ClipboardSettingState?>
+
     suspend fun update(transform: (KeyboardSettings) -> KeyboardSettings)
 
     /** Reset keyboard settings (Clear data screen, REQ-083). */
     suspend fun reset()
 }
+
+/**
+ * @property enabled clipboard history on or off.
+ * @property enabledSinceMs wall-clock time history was last turned on (off to on), or 0 if never.
+ *   Stamped by the store where the setting is written, so it is right even when the keyboard
+ *   service is not running; clips copied before it are never saved by the catch-up.
+ */
+data class ClipboardSettingState(
+    val enabled: Boolean,
+    val enabledSinceMs: Long,
+)
 
 /** Categories on the Clear data screen (REQ-083, storage-architecture §6). */
 enum class DataCategory {

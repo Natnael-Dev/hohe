@@ -115,6 +115,67 @@ class SettingsStoreTest {
             assertEquals(KeyboardSettings(), reopened.settings.value)
         }
 
+    private fun openWithClock(clock: () -> Long): DataStoreSettingsStore {
+        closeAll()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scopes += scope
+        return DataStoreSettingsStore.create({ file }, scope, clock)
+    }
+
+    private fun DataStoreSettingsStore.loadedClipState(): ClipboardSettingState =
+        runBlocking { withTimeout(5_000) { clipboardState.first { it != null }!! } }
+
+    @Test
+    fun clipboardStateLoadsFromDiskWithNoStampByDefault() {
+        val store = open()
+        assertEquals(ClipboardSettingState(enabled = true, enabledSinceMs = 0L), store.loadedClipState())
+    }
+
+    @Test
+    fun turningClipboardOnStampsTimeAndTurningOffKeepsIt() =
+        runBlocking {
+            var now = 1_000L
+            val store = openWithClock { now }
+            store.update { it.copy(clipboardEnabled = false) }
+            assertEquals(ClipboardSettingState(false, 0L), store.clipboardState.value)
+
+            now = 5_000L
+            store.update { it.copy(clipboardEnabled = true) }
+            assertEquals(ClipboardSettingState(true, 5_000L), store.clipboardState.value)
+
+            // On to on does not move the stamp.
+            now = 6_000L
+            store.update { it.copy(sound = true) }
+            assertEquals(5_000L, store.clipboardState.value!!.enabledSinceMs)
+
+            // On to off keeps the stamp.
+            store.update { it.copy(clipboardEnabled = false) }
+            assertEquals(ClipboardSettingState(false, 5_000L), store.clipboardState.value)
+
+            // Survives a reopen, as when the keyboard process starts later.
+            val reopened = openWithClock { now }
+            assertEquals(ClipboardSettingState(false, 5_000L), reopened.loadedClipState())
+        }
+
+    @Test
+    fun resetKeepsStampAndStampsWhenItTurnsClipboardBackOn() =
+        runBlocking {
+            var now = 1_000L
+            val store = openWithClock { now }
+            store.update { it.copy(clipboardEnabled = false) }
+            now = 2_000L
+            store.update { it.copy(clipboardEnabled = true) }
+            now = 3_000L
+            store.reset()
+            assertEquals(ClipboardSettingState(true, 2_000L), store.clipboardState.value)
+
+            store.update { it.copy(clipboardEnabled = false) }
+            now = 4_000L
+            // Reset turns history back on (default), so it stamps.
+            store.reset()
+            assertEquals(ClipboardSettingState(true, 4_000L), store.clipboardState.value)
+        }
+
     @Test
     fun unknownEnumNamesReadAsDefaults() {
         val prefs =
