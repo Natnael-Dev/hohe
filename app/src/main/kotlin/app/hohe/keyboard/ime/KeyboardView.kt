@@ -390,9 +390,10 @@ class KeyboardView(
                         down(event.getPointerId(idx), event.getX(idx), event.getY(idx))
                     }
                     PointerHandoff.CHORD -> {
-                        // Shift held + another key: type it now; shift stays down for chording.
+                        // Shift held + letter: type the letter now; shift stays down for chording.
+                        // Other keys are ignored, so brushing ?123 or delete while shifting is harmless.
                         val rk = keyAt(event.getX(idx), event.getY(idx))
-                        if (rk != null && rk.key.code != KeyCodes.SHIFT) {
+                        if (rk != null && chordsWithShift(rk.key.style)) {
                             listener?.onKeyDown(rk.key.code)
                             listener?.onKey(rk.key.code, "")
                         }
@@ -613,7 +614,10 @@ class KeyboardView(
                 else -> PointerHandoff.KEEP_FIRST
             }
 
-        private val COMMITTABLE = setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE)
+        /** Keys typed while shift is held (chording): letters only, as before two-thumb handoff. */
+        internal fun chordsWithShift(style: KeyStyle): Boolean = style == KeyStyle.LETTER
+
+        private val COMMITTABLE =setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE)
 
         const val REPEAT_START_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L
