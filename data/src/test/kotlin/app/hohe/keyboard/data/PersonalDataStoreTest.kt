@@ -287,11 +287,11 @@ class PersonalDataStoreTest {
             val store = newStore()
             store.addClip("a", false)
             store.idle()
-            tick(23L * 60 * 60 * 1000)
+            tick(50L * 60 * 1000)
             store.addClip("a", false)
             store.idle()
-            tick(2L * 60 * 60 * 1000)
-            // 25 h after the first copy but 2 h after the second: the newest copy wins the dedupe.
+            tick(20L * 60 * 1000)
+            // 70 min after the first copy but 20 min after the second: the newest copy wins the dedupe.
             store.addClip("b", false)
             store.idle()
             assertEquals(listOf("b", "a"), store.clipboard.value.map { it.text })
