@@ -107,7 +107,8 @@ object ClipCapture {
      *
      * Clips without a timestamp are told apart by a description key ([clipKey], no text read);
      * one already judged ([lastUnknownKey]) is ignored. Two different unknown-timestamp clips with
-     * the same key cannot be told apart (documented limit).
+     * the same key cannot be told apart (documented limit). This only arises on OEM builds that
+     * omit the clip timestamp; AOSP sets it on every copy from API 26.
      *
      * @param timestampMs the current clip's timestamp from its description, or null when there is no
      *   clip or the platform denied the description.

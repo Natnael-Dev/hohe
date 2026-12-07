@@ -1,5 +1,7 @@
 package app.hohe.keyboard.data
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.hohe.keyboard.core.settings.HandwritingSpeed
@@ -12,17 +14,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.lang.reflect.Modifier
 
 class SettingsStoreTest {
@@ -174,6 +180,44 @@ class SettingsStoreTest {
             // Reset turns history back on (default), so it stamps.
             store.reset()
             assertEquals(ClipboardSettingState(true, 4_000L), store.clipboardState.value)
+        }
+
+    @Test
+    fun readFailureLeavesClipboardDisabled() {
+        // Regression: an I/O error on read must not publish the default (enabled = true).
+        val failing =
+            object : DataStore<Preferences> {
+                override val data: Flow<Preferences> = flow { throw IOException("disk") }
+
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = throw IOException("disk")
+            }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scopes += scope
+        val store = DataStoreSettingsStore(failing, scope)
+        val st = store.loadedClipState()
+        assertFalse(st.enabled)
+        assertFalse(store.settings.value.clipboardEnabled)
+        // Other settings keep their defaults.
+        assertEquals(KeyboardSettings().copy(clipboardEnabled = false), store.settings.value)
+    }
+
+    @Test
+    fun corruptFileLeavesClipboardDisabledUntilTurnedOn() =
+        runBlocking {
+            file.parentFile!!.mkdirs()
+            file.writeBytes(byteArrayOf(0x7F, 0x01, 0x02, 0x03, 0x04))
+            var now = 9_000L
+            val store = openWithClock { now }
+            assertFalse(store.loadedClipState().enabled)
+
+            // An unrelated write does not turn capture on.
+            store.update { it.copy(sound = true) }
+            assertFalse(store.clipboardState.value!!.enabled)
+
+            // The user turning it on does, and stamps the time.
+            now = 10_000L
+            store.update { it.copy(clipboardEnabled = true) }
+            assertEquals(ClipboardSettingState(true, 10_000L), store.clipboardState.value)
         }
 
     @Test
