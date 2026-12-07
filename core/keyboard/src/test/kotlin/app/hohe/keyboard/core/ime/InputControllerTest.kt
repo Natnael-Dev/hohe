@@ -45,6 +45,18 @@ class FakeEditor : EditorPort {
         composingStart = -1
     }
 
+    override fun finishComposingAs(
+        text: String,
+        expected: String,
+    ): Boolean {
+        val start = composingStart
+        composingStart = -1
+        if (start < 0 || this.text.substring(start) != expected) return false
+        this.text.setLength(start)
+        this.text.append(text)
+        return true
+    }
+
     override fun commitText(text: String) {
         if (composingStart >= 0) {
             this.text.setLength(composingStart)
@@ -676,5 +688,136 @@ class InputControllerTest {
         c.type("t")
         c.onKey(KeyCodes.SPACE)
         assertEquals("ት ", editor.text.toString())
+    }
+
+    @Test
+    fun keyboardHidingConvertsTheAmharicWord() {
+        val c = controller()
+        c.type("selam")
+        c.finishInput()
+        assertEquals("ሰላም", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+        assertTrue(c.composingText.isEmpty())
+        assertEquals("ሰላም", user.picks["selam"])
+    }
+
+    @Test
+    fun externalCursorMoveConvertsTheAmharicWord() {
+        val sched = ManualScheduler()
+        val c = controller(sched)
+        c.type("selam") // result still pending: slot 0 is computed synchronously
+        c.onExternalCursorMove()
+        assertEquals("ሰላም", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+        assertTrue(c.composingText.isEmpty())
+        assertTrue(c.state.strip.showsToolbar)
+    }
+
+    @Test
+    fun wordTheAppAlreadyRemovedIsNotPutBack() {
+        val c = controller()
+        c.type("selam")
+        // the app's Send button read the field and cleared it
+        editor.text.setLength(0)
+        editor.composingStart = -1
+        c.onExternalCursorMove()
+        assertEquals("", editor.text.toString())
+        assertTrue(user.picks.isEmpty())
+    }
+
+    @Test
+    fun englishWordIsLeftAsTypedWhenTheKeyboardHides() {
+        val c = controller()
+        c.onKey(KeyCodes.LANGUAGE)
+        c.type("helo")
+        c.finishInput()
+        assertEquals("Helo", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+    }
+
+    @Test
+    fun latinIsKeptWhenSlotZeroIsUnavailable() {
+        val engines =
+            object : EngineProvider {
+                override val amharic: AmharicEngine? = null
+                override val english: EnglishEngine? = null
+                override val emoji: EmojiSuggester? = null
+            }
+        val c = InputController(editor, host, clock, engines, { user })
+        c.startInput(normal)
+        c.type("selam")
+        c.finishInput()
+        assertEquals("Selam", editor.text.toString())
+        assertEquals(-1, editor.composingStart)
+    }
+
+    @Test
+    fun accentedLetterFromLongPressStaysInTheWord() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.type("caf")
+        c.onText("é") // long-press panel item
+        assertEquals("Café", c.composingText)
+        assertEquals("Café", editor.text.toString())
+        assertTrue(user.english.isEmpty()) // no "Caf" fragment learned
+        c.onKey(KeyCodes.SPACE)
+        assertEquals("Café ", editor.text.toString())
+        assertEquals(listOf("Café"), user.english.map { it.first })
+    }
+
+    @Test
+    fun accentedLetterEndsTheWordInAmharicModeWithoutLearningTheFragment() {
+        val c = controller()
+        assertEquals(TypingLanguage.AMHARIC, c.state.language)
+        c.type("caf")
+        c.onText("é") // long-press panel item
+        c.onKey(KeyCodes.SPACE)
+        // slot 0 for "caf" is committed, then the accented letter is kept as typed
+        assertEquals("T(caf)é ", editor.text.toString())
+        assertTrue(c.composingText.isEmpty())
+        assertTrue(user.picks.isEmpty()) // nothing learned under "caf"
+        assertTrue(user.english.isEmpty())
+    }
+
+    @Test
+    fun accentedLetterCanStartAWord() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.onKey('é'.code)
+        c.type("cole")
+        assertEquals("École", c.composingText)
+    }
+
+    @Test
+    fun emailFieldNeverGetsAutoSpaceAfterPunctuation() {
+        val c = controller()
+        c.startInput(FieldPolicy.classify(text or FieldPolicy.TEXT_VARIATION_EMAIL_ADDRESS, 0))
+        c.type("john.doe@x.com")
+        c.onKey(KeyCodes.ENTER)
+        assertEquals("john.doe@x.com\n", editor.text.toString())
+    }
+
+    @Test
+    fun urlFieldNeverGetsAutoSpaceAfterPunctuation() {
+        val c = controller()
+        c.startInput(FieldPolicy.classify(text or FieldPolicy.TEXT_VARIATION_URI, 0))
+        c.type("x.com/a?b=1,2")
+        assertEquals("x.com/a?b=1,2", editor.text.toString())
+    }
+
+    @Test
+    fun typedDotInsideAWordDoesNotSplitIt() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.type("file.txt e.g.")
+        assertEquals("File.txt e.g.", editor.text.toString())
+    }
+
+    @Test
+    fun commaAndQuestionMarkStillAutoSpaceInProse() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.type("hi,you?")
+        assertEquals("Hi, you? ", editor.text.toString())
     }
 }

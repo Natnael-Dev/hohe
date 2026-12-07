@@ -279,4 +279,63 @@ class ShiftStateMachineTest {
         assertEquals(ShiftState.LOCKED, zeroSm.state)
         assertTrue(zeroSm.isUppercase)
     }
+
+    private fun tap(
+        machine: ShiftStateMachine = sm,
+        gapBefore: Long = 0L,
+    ) {
+        clock.advanceBy(gapBefore)
+        machine.shiftDown(clock.nowMs())
+        clock.advanceBy(50L)
+        machine.shiftUp(clock.nowMs())
+    }
+
+    @Test
+    fun doubleTapFromAutoCapLocks() {
+        sm.autoCapRequested(true)
+        tap()
+        assertEquals(ShiftState.OFF, sm.state)
+        tap(gapBefore = 150L)
+        assertEquals(ShiftState.LOCKED, sm.state)
+    }
+
+    @Test
+    fun doubleTapFromOneShotLocks() {
+        tap()
+        assertEquals(ShiftState.ONE_SHOT, sm.state)
+        // a while later the user double-taps while ONE_SHOT is showing
+        tap(gapBefore = 1_000L)
+        assertEquals(ShiftState.OFF, sm.state)
+        tap(gapBefore = 150L)
+        assertEquals(ShiftState.LOCKED, sm.state)
+    }
+
+    @Test
+    fun doubleTapWhileLockedUnlocksThenGivesOneShot() {
+        tap()
+        tap(gapBefore = 150L)
+        assertEquals(ShiftState.LOCKED, sm.state)
+        tap(gapBefore = 1_000L)
+        assertEquals(ShiftState.OFF, sm.state)
+        tap(gapBefore = 150L)
+        assertEquals(ShiftState.ONE_SHOT, sm.state)
+    }
+
+    @Test
+    fun letterBetweenTapsBreaksTheDoubleTap() {
+        sm.autoCapRequested(true)
+        tap()
+        sm.letterTyped()
+        tap(gapBefore = 100L)
+        assertEquals(ShiftState.ONE_SHOT, sm.state)
+    }
+
+    @Test
+    fun doubleTapFromAutoWithDoubleTapDisabledNeverLocks() {
+        val noneSm = ShiftStateMachine(clock, doubleTapAction = ShiftDoubleTap.NONE)
+        noneSm.autoCapRequested(true)
+        tap(noneSm)
+        tap(noneSm, gapBefore = 150L)
+        assertEquals(ShiftState.ONE_SHOT, noneSm.state)
+    }
 }

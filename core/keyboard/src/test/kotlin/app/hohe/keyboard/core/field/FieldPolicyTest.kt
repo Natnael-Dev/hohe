@@ -187,7 +187,7 @@ class FieldPolicyTest {
         assertTrue(p.voiceKey)
         assertTrue(p.composing)
         assertFalse(p.autoCap)
-        assertTrue(p.autoSpace) // Email: yes autoSpace
+        assertFalse(p.autoSpace) // Email: no autoSpace (john.doe@x.com)
         assertEquals(LayoutKind.QWERTY, p.layout)
         assertEquals(CommaVariant.EMAIL, p.commaVariant)
     }
@@ -204,7 +204,7 @@ class FieldPolicyTest {
         assertTrue(p.voiceKey)
         assertTrue(p.composing)
         assertFalse(p.autoCap)
-        assertTrue(p.autoSpace)
+        assertFalse(p.autoSpace)
         assertEquals(LayoutKind.QWERTY, p.layout)
         assertEquals(CommaVariant.EMAIL, p.commaVariant)
     }

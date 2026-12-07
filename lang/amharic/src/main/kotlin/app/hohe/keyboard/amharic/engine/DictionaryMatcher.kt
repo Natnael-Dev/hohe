@@ -7,7 +7,9 @@ import java.util.PriorityQueue
 /**
  * Maps loose Latin onto dictionary words (engine spec §3.2): consonant-skeleton prefix lookup,
  * then a syllable alignment DP that prices how well the typed Latin reads as each word.
- * Not thread-safe (reuses scratch arrays); confined to the engine thread.
+ * Thread-safe: holds no mutable state, each [match] call uses its own scratch rows, and the
+ * dictionary is only read with absolute gets. The input thread may compute slot 0 while the
+ * engine thread works on the same engine.
  */
 internal class DictionaryMatcher(
     private val dict: AmharicDictionary,
@@ -22,8 +24,11 @@ internal class DictionaryMatcher(
         val score: Float get() = cost - LAMBDA * freqQ / 64f
     }
 
-    private var cur = FloatArray(MAX_INPUT + 1)
-    private var nxt = FloatArray(MAX_INPUT + 1)
+    /** DP rows for one [match] call (both are refilled before use); never shared between calls. */
+    class Scratch {
+        internal val cur = FloatArray(MAX_INPUT + 1)
+        internal val nxt = FloatArray(MAX_INPUT + 1)
+    }
 
     /** All dictionary words that align with [latin] at cost ≤ [MAX_COST], unordered. */
     fun match(latin: String): List<Match> {
@@ -43,8 +48,9 @@ internal class DictionaryMatcher(
             topByFrequency(dict.prefixRange(skel), vowelInitial, picked)
         }
         val out = ArrayList<Match>()
+        val scratch = Scratch()
         for (i in picked) {
-            align(latin, i)?.let { out.add(it) }
+            align(latin, i, scratch)?.let { out.add(it) }
         }
         return out
     }
@@ -71,7 +77,10 @@ internal class DictionaryMatcher(
     fun align(
         t: String,
         index: Int,
+        scratch: Scratch = Scratch(),
     ): Match? {
+        var cur = scratch.cur
+        var nxt = scratch.nxt
         val m = t.length
         val n = dict.wordLength(index)
         if (n == 0) return null

@@ -142,9 +142,12 @@ class InputController(
         publish()
     }
 
-    /** The field lost focus or the keyboard hides; leave what the user sees in the field. */
+    /**
+     * The field lost focus or the keyboard hides. An Amharic word being composed becomes its
+     * slot-0 Ethiopic word, as space would do; anything else is left as the user sees it.
+     */
     fun finishInput() {
-        if (composing.isNotEmpty()) editor.finishComposingText()
+        if (composing.isNotEmpty()) finishComposingInField()
         composing.clear()
         proximity.clear()
         requestId++
@@ -152,10 +155,13 @@ class InputController(
         panel = Panel.NONE
     }
 
-    /** The cursor moved without us (tap in the field, app edit): stop composing. */
+    /**
+     * The cursor moved without us (tap in the field, app edit): stop composing. An Amharic word
+     * still in the field becomes its slot-0 Ethiopic word, as in [finishInput].
+     */
     fun onExternalCursorMove() {
         if (composing.isNotEmpty()) {
-            editor.finishComposingText()
+            finishComposingInField()
             composing.clear()
             proximity.clear()
             requestId++
@@ -344,12 +350,17 @@ class InputController(
     ) {
         var text = String(Character.toChars(code))
         val asciiLetter = code in 'a'.code..'z'.code || code in 'A'.code..'Z'.code
+        // In English any Latin letter joins the word, including accented ones from long-press
+        // ("caf" + "é"). Amharic lookup reads only a-z, so there an accented letter ends the word.
+        val latinLetter =
+            asciiLetter ||
+                (!amharicActive && Character.isLetter(code) && Character.UnicodeScript.of(code) == Character.UnicodeScript.LATIN)
         if (page == KeyboardPage.LETTERS && Character.isLetter(code) && (shift.isUppercase || shiftHeld)) {
             if (shiftHeld) chorded = true
             text = text.uppercase()
         }
         val joinsWord =
-            composingAllowed && (asciiLetter || (code == '\''.code && composing.isNotEmpty()))
+            composingAllowed && (latinLetter || (code == '\''.code && composing.isNotEmpty()))
         if (joinsWord) {
             composing.append(text)
             proximity.add(neighbours.lowercase())
@@ -360,13 +371,18 @@ class InputController(
             return
         }
         editor.beginBatch()
-        commitComposing(Trigger.SEPARATOR)
+        // A letter that cannot join cuts the word mid-spelling: commit it, but never learn the fragment.
+        commitComposing(Trigger.SEPARATOR, learn = !Character.isLetter(code))
         if (text in AUTO_SPACE_PUNCTUATION) {
             val before = editor.textBeforeCursor(2)
-            if (weakSpace && before.endsWith(" ")) editor.deleteBefore(1)
+            val swapped = weakSpace && before.endsWith(" ")
+            if (swapped) editor.deleteBefore(1)
             val wordBefore = editor.textBeforeCursor(1).let { it.isNotEmpty() && Character.isLetter(it[it.length - 1]) }
             editor.commitText(text)
-            if (settings.autoSpacePunctuation && policy.autoSpace && wordBefore) {
+            // A typed "." is ambiguous ("e.g.", "file.txt", "x.com"), so it only gets a space when
+            // it replaced the space the user already had ("word ." -> "word. ").
+            val spaceAfter = text != "." || swapped
+            if (settings.autoSpacePunctuation && policy.autoSpace && wordBefore && spaceAfter) {
                 editor.commitText(" ")
                 weakSpace = true
             } else {
@@ -451,21 +467,42 @@ class InputController(
     }
 
     /** Commits the composing word. In Amharic mode, space/separators commit exactly slot 0 (REQ-021a). */
-    private fun commitComposing(trigger: Trigger) {
+    private fun commitComposing(
+        trigger: Trigger,
+        learn: Boolean = true,
+    ) {
         if (composing.isEmpty()) return
         val latin = composing.toString()
         if (amharicActive) {
             val word = if (settings.selectSuggestionWithSpace) primaryFor(latin) ?: latin else latin
             editor.commitText(word)
-            if (word != latin) recordAmharic(latin, word)
+            if (learn && word != latin) recordAmharic(latin, word)
         } else {
             editor.commitText(latin)
-            recordEnglish(latin)
+            if (learn) recordEnglish(latin)
         }
         composing.clear()
         proximity.clear()
         requestId++
         if (trigger != Trigger.SPACE) weakSpace = false
+    }
+
+    /**
+     * Ends composition that was not ended by a key (keyboard hidden, focus lost, cursor moved).
+     * Runs synchronously on the caller's (main) thread. In Amharic mode the composing Latin is
+     * swapped for slot 0 when the field still holds it; if slot 0 is unavailable, or the app has
+     * already removed the word, the field is left as it is (Latin).
+     */
+    private fun finishComposingInField() {
+        val latin = composing.toString()
+        if (amharicActive && settings.selectSuggestionWithSpace) {
+            val word = primaryFor(latin)
+            if (word != null && word != latin) {
+                if (editor.finishComposingAs(word, latin)) recordAmharic(latin, word)
+                return
+            }
+        }
+        editor.finishComposingText()
     }
 
     /**

@@ -30,6 +30,10 @@ class AndroidEditor(
     var selStart = 0
     var selEnd = 0
 
+    /** Composing region from the latest `onUpdateSelection` (-1 when there is none). */
+    var composingStart = -1
+    var composingEnd = -1
+
     private fun edited() {
         lastEditAt = android.os.SystemClock.uptimeMillis()
         if (batchDepth > 0) {
@@ -53,6 +57,8 @@ class AndroidEditor(
     fun resetTracking() {
         pendingOwnUpdates = 0
         batchEdited = false
+        composingStart = -1
+        composingEnd = -1
     }
 
     override fun textBeforeCursor(n: Int): CharSequence = ic?.getTextBeforeCursor(n, 0) ?: ""
@@ -66,6 +72,45 @@ class AndroidEditor(
 
     override fun finishComposingText() {
         ic?.finishComposingText()
+    }
+
+    override fun finishComposingAs(
+        text: String,
+        expected: String,
+    ): Boolean {
+        val conn = ic ?: return false
+        val cs = composingStart
+        val ce = composingEnd
+        val cursorAtEnd = selStart == ce && selEnd == ce
+        // The editor's last report must still show our word; when the cursor sits at its end we
+        // can also read it back. A missing or different region means the app changed the text.
+        val stillThere =
+            cs >= 0 &&
+                ce - cs == expected.length &&
+                (!cursorAtEnd || conn.getTextBeforeCursor(expected.length, 0)?.toString() == expected)
+        if (!stillThere) {
+            conn.finishComposingText()
+            return false
+        }
+        val delta = text.length - expected.length
+
+        fun shifted(p: Int): Int =
+            when {
+                p >= ce -> p + delta
+                p > cs -> cs + text.length
+                else -> p
+            }
+        val newStart = shifted(selStart)
+        val newEnd = shifted(selEnd)
+        conn.beginBatchEdit()
+        conn.setComposingText(text, 1)
+        conn.finishComposingText()
+        conn.setSelection(newStart, newEnd)
+        conn.endBatchEdit()
+        composingStart = -1
+        composingEnd = -1
+        edited()
+        return true
     }
 
     override fun commitText(text: String) {
