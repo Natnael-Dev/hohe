@@ -37,10 +37,12 @@
     <string name="clipboard_delete">Delete</string>
     <string name="clipboard_paste">Paste: %1$s</string>
     <string name="clipboard_pinned">Pinned</string>
-    <string name="clipboard_just_now">Just now</string>
     <string name="clipboard_clear">Clear</string>
     <string name="clipboard_clear_desc">Clear unpinned clips</string>
-    <string name="clipboard_clear_confirm">Delete %1$d unpinned clips? Pinned clips stay.</string>
+    <plurals name="clipboard_clear_confirm">
+        <item quantity="one">Delete %1$d unpinned clip? Pinned clips stay.</item>
+        <item quantity="other">Delete %1$d unpinned clips? Pinned clips stay.</item>
+    </plurals>
     <string name="clipboard_cancel">Cancel</string>
     <string name="clipboard_blocked">Your phone did not let Hohe read the last copy. Copy it again with this keyboard open to save it.</string>
     <string name="style_amharic_sub">Type Amharic with English letters</string>

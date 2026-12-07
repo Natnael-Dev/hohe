@@ -36,10 +36,12 @@
     <string name="clipboard_delete">አጥፋ</string>
     <string name="clipboard_paste">ለጥፍ፦ %1$s</string>
     <string name="clipboard_pinned">የተሰካ</string>
-    <string name="clipboard_just_now">አሁን</string>
     <string name="clipboard_clear">አጽዳ</string>
     <string name="clipboard_clear_desc">ያልተሰኩትን አጽዳ</string>
-    <string name="clipboard_clear_confirm">%1$d ያልተሰኩ ቅንጥቦች ይጥፉ? የተሰኩት ይቆያሉ።</string>
+    <plurals name="clipboard_clear_confirm">
+        <item quantity="one">%1$d ያልተሰካ ቅንጥብ ይጥፋ? የተሰኩት ይቆያሉ።</item>
+        <item quantity="other">%1$d ያልተሰኩ ቅንጥቦች ይጥፉ? የተሰኩት ይቆያሉ።</item>
+    </plurals>
     <string name="clipboard_cancel">ተው</string>
     <string name="clipboard_blocked">ስልክዎ ሆሄ የመጨረሻውን ቅጂ እንዲያነብ አልፈቀደም። ለማስቀመጥ ይህ ኪቦርድ ተከፍቶ እያለ እንደገና ይገልብጡት።</string>
     <string name="style_amharic_sub">አማርኛን በእንግሊዝኛ ፊደላት ይጻፉ</string>

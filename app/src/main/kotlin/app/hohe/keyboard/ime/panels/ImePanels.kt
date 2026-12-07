@@ -1,7 +1,10 @@
 package app.hohe.keyboard.ime.panels
 
 import android.graphics.Paint
-import android.text.format.DateUtils
+import android.icu.text.DisplayContext
+import android.icu.text.NumberFormat
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.util.ULocale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -101,7 +105,7 @@ fun ImePanels(
     Box(Modifier.fillMaxSize().background(theme.background.c())) {
         when (panel) {
             Panel.EMOJI -> EmojiPanel(theme, personal, engines, cb)
-            Panel.CLIPBOARD -> ClipboardPanel(theme, personal, settings.clipboardEnabled, readBlocked, cb)
+            Panel.CLIPBOARD -> ClipboardPanel(theme, language, personal, settings.clipboardEnabled, readBlocked, cb)
             Panel.CHOOSER -> ChooserPanel(theme, language, settings.handwritingOptIn, voiceAvailable, cb)
             Panel.NONE -> Unit
         }
@@ -301,6 +305,7 @@ data class EmojiCategory(
 @Composable
 private fun ClipboardPanel(
     theme: KeyboardTheme,
+    language: TypingLanguage,
     personal: PersonalDataStore,
     enabled: Boolean,
     readBlocked: Boolean,
@@ -308,6 +313,8 @@ private fun ClipboardPanel(
 ) {
     val clips by personal.clipboard.collectAsState()
     val scope = rememberCoroutineScope()
+    // Times read in the keyboard language, not the phone's, to match what the user is typing.
+    val timeFormatter = remember(language) { clipTimeFormatter(language) }
     // Wall clock, like the store's created_at; refreshed so "2 min ago" stays true while open.
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -353,6 +360,7 @@ private fun ClipboardPanel(
                             clip,
                             theme,
                             now,
+                            timeFormatter,
                             onPaste = { cb.onText(clip.text, false) },
                             onPin = { scope.launch { personal.setPinned(clip.id, !clip.pinned) } },
                             onDelete = { scope.launch { personal.deleteClip(clip.id) } },
@@ -422,7 +430,7 @@ private fun ClipClearConfirm(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            stringResource(R.string.clipboard_clear_confirm, count),
+            pluralStringResource(R.plurals.clipboard_clear_confirm, count, count),
             color = theme.text.c(),
             fontSize = 13.sp,
             maxLines = 2,
@@ -485,6 +493,7 @@ private fun ClipCard(
     clip: ClipItem,
     theme: KeyboardTheme,
     now: Long,
+    timeFormatter: RelativeDateTimeFormatter,
     onPaste: () -> Unit,
     onPin: () -> Unit,
     onDelete: () -> Unit,
@@ -516,7 +525,7 @@ private fun ClipCard(
         )
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (clip.pinned) stringResource(R.string.clipboard_pinned) else relativeTime(clip.createdAtMs, now),
+                if (clip.pinned) stringResource(R.string.clipboard_pinned) else relativeTime(timeFormatter, clip.createdAtMs, now),
                 color = (if (clip.pinned) theme.accent else theme.hint).c(),
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -534,18 +543,40 @@ private fun ClipCard(
     }
 }
 
-@Composable
+private fun clipTimeFormatter(language: TypingLanguage): RelativeDateTimeFormatter {
+    val locale = ULocale.forLanguageTag(if (language == TypingLanguage.AMHARIC) "am" else "en")
+    return RelativeDateTimeFormatter.getInstance(
+        locale,
+        NumberFormat.getInstance(locale),
+        RelativeDateTimeFormatter.Style.SHORT,
+        DisplayContext.CAPITALIZATION_FOR_BEGINNING_OF_SENTENCE,
+    )
+}
+
+/** "Now", "5 min. ago", "3 hr. ago", "2 days ago", in the formatter's locale. */
 private fun relativeTime(
+    formatter: RelativeDateTimeFormatter,
     createdAtMs: Long,
     now: Long,
-): String =
-    if (now - createdAtMs < DateUtils.MINUTE_IN_MILLIS) {
-        stringResource(R.string.clipboard_just_now)
-    } else {
-        DateUtils
-            .getRelativeTimeSpanString(createdAtMs, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE)
-            .toString()
+): String {
+    val ageMin = ((now - createdAtMs).coerceAtLeast(0L) / 60_000L).toDouble()
+    return when {
+        ageMin < 1 -> formatter.format(RelativeDateTimeFormatter.Direction.PLAIN, RelativeDateTimeFormatter.AbsoluteUnit.NOW)
+        ageMin < 60 -> formatter.format(ageMin, RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.MINUTES)
+        ageMin < 24 * 60 ->
+            formatter.format(
+                Math.floor(ageMin / 60),
+                RelativeDateTimeFormatter.Direction.LAST,
+                RelativeDateTimeFormatter.RelativeUnit.HOURS,
+            )
+        else ->
+            formatter.format(
+                Math.floor(ageMin / (24 * 60)),
+                RelativeDateTimeFormatter.Direction.LAST,
+                RelativeDateTimeFormatter.RelativeUnit.DAYS,
+            )
     }
+}
 
 /** A 48 dp action drawing the keyboard's own stroked icon, so it matches the toolbar. */
 @Composable
