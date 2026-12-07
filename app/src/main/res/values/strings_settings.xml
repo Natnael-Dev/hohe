@@ -70,7 +70,7 @@
     <string name="set_amharic_predictions">Amharic predictions</string>
     <string name="set_amharic_predictions_sub">Suggest full words from the Amharic word list. Off: letter by letter only.</string>
     <string name="set_autospace">Autospace after punctuation</string>
-    <string name="set_autospace_sub">Add a space after . , ? !</string>
+    <string name="set_autospace_sub">Add a space after , ? ! ። ፣</string>
     <string name="set_autocap">Auto capitalization</string>
     <string name="set_autocap_sub">Capitalize the first word of each sentence</string>
     <string name="set_double_space">Double-space full stop</string>

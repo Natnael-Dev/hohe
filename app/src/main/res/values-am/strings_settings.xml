@@ -70,7 +70,7 @@
     <string name="set_amharic_predictions">የአማርኛ ትንበያዎች</string>
     <string name="set_amharic_predictions_sub">ከአማርኛ የቃላት ዝርዝር ሙሉ ቃላትን ጠቁም። ሲጠፋ፦ ፊደል በፊደል ብቻ።</string>
     <string name="set_autospace">ከሥርዓተ ነጥብ በኋላ ራስ-ክፍተት</string>
-    <string name="set_autospace_sub">ከ . , ? ! በኋላ ክፍተት ጨምር</string>
+    <string name="set_autospace_sub">ከ , ? ! ። ፣ በኋላ ክፍተት ጨምር</string>
     <string name="set_autocap">ራስ-ሰር ትልቅ ፊደል</string>
     <string name="set_autocap_sub">የእያንዳንዱን ዓረፍተ ነገር የመጀመሪያ ቃል በትልቅ ፊደል ጀምር</string>
     <string name="set_double_space">ሁለት ክፍተት ሙሉ ማቆሚያ</string>

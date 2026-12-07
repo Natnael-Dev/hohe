@@ -677,4 +677,37 @@ class InputControllerTest {
         c.onKey(KeyCodes.SPACE)
         assertEquals("ት ", editor.text.toString())
     }
+
+    @Test
+    fun emailFieldNeverGetsAutoSpaceAfterPunctuation() {
+        val c = controller()
+        c.startInput(FieldPolicy.classify(text or FieldPolicy.TEXT_VARIATION_EMAIL_ADDRESS, 0))
+        c.type("john.doe@x.com")
+        c.onKey(KeyCodes.ENTER)
+        assertEquals("john.doe@x.com\n", editor.text.toString())
+    }
+
+    @Test
+    fun urlFieldNeverGetsAutoSpaceAfterPunctuation() {
+        val c = controller()
+        c.startInput(FieldPolicy.classify(text or FieldPolicy.TEXT_VARIATION_URI, 0))
+        c.type("x.com/a?b=1,2")
+        assertEquals("x.com/a?b=1,2", editor.text.toString())
+    }
+
+    @Test
+    fun typedDotInsideAWordDoesNotSplitIt() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.type("file.txt e.g.")
+        assertEquals("File.txt e.g.", editor.text.toString())
+    }
+
+    @Test
+    fun commaAndQuestionMarkStillAutoSpaceInProse() {
+        val c = controller()
+        c.applySettings(KeyboardSettings(language = TypingLanguage.ENGLISH))
+        c.type("hi,you?")
+        assertEquals("Hi, you? ", editor.text.toString())
+    }
 }

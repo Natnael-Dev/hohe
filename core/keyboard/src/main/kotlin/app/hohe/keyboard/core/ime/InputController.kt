@@ -363,10 +363,14 @@ class InputController(
         commitComposing(Trigger.SEPARATOR)
         if (text in AUTO_SPACE_PUNCTUATION) {
             val before = editor.textBeforeCursor(2)
-            if (weakSpace && before.endsWith(" ")) editor.deleteBefore(1)
+            val swapped = weakSpace && before.endsWith(" ")
+            if (swapped) editor.deleteBefore(1)
             val wordBefore = editor.textBeforeCursor(1).let { it.isNotEmpty() && Character.isLetter(it[it.length - 1]) }
             editor.commitText(text)
-            if (settings.autoSpacePunctuation && policy.autoSpace && wordBefore) {
+            // A typed "." is ambiguous ("e.g.", "file.txt", "x.com"), so it only gets a space when
+            // it replaced the space the user already had ("word ." -> "word. ").
+            val spaceAfter = text != "." || swapped
+            if (settings.autoSpacePunctuation && policy.autoSpace && wordBefore && spaceAfter) {
                 editor.commitText(" ")
                 weakSpace = true
             } else {

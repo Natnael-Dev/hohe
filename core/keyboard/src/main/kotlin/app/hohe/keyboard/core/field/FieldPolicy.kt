@@ -237,7 +237,8 @@ data class FieldPolicy(
                     voiceKey = true,
                     composing = true,
                     autoCap = false,
-                    autoSpace = isEmail,
+                    // Addresses are not prose: "john.doe@x.com" must never gain a space.
+                    autoSpace = false,
                     layout = LayoutKind.QWERTY,
                     enterAction = enterAction,
                     commaVariant = if (isUri) CommaVariant.URL else CommaVariant.EMAIL,
