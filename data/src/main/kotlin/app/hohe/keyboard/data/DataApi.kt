@@ -61,6 +61,9 @@ interface PersonalDataStore : UserDataPort {
 
     suspend fun deleteClip(id: Long)
 
+    /** Deletes every unpinned clip; pinned clips stay. */
+    suspend fun clearUnpinnedClips()
+
     /** Most recent first, at most 30. */
     val emojiRecents: StateFlow<List<String>>
 
