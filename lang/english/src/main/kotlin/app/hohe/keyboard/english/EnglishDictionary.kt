@@ -109,9 +109,9 @@ class EnglishDictionary private constructor(
         ) {
             if (++visits > MAX_SWIPE_VISITS) return
             if (word.length >= 2 && freq(node) > 0) {
-                found.add(word.toString() to freq(node) * word.length)
+                // Longer words that cover more of the gesture outrank short frequent ones ("as" for a long path).
+                found.add(word.toString() to freq(node) * word.length * word.length)
             }
-            if (word.length >= path.length) return
             val first = firstChild(node)
             for (i in 0 until childCount(node)) {
                 val c = first + i
@@ -119,7 +119,15 @@ class EnglishDictionary private constructor(
                 if (upperTable[charIdx(c)]) continue
                 val ch = foldTable[charIdx(c)]
                 if (ch !in 'a'..'z') continue
-                val at = if (word.isEmpty()) (if (path[0] == ch) 0 else -1) else path.indexOf(ch, from)
+                // A swipe records one entry per key change, so a doubled letter ("ll" in "hello") appears once.
+                // Allow the same path letter to be reused for the next letter when it is the one just matched.
+                val repeat = word.isNotEmpty() && ch == word[word.length - 1] && from > 0 && path[from - 1] == ch
+                val at =
+                    when {
+                        word.isEmpty() -> if (path[0] == ch) 0 else -1
+                        repeat -> from - 1
+                        else -> path.indexOf(ch, from)
+                    }
                 if (at < 0) continue
                 word.append(ch)
                 walk(c, at + 1)

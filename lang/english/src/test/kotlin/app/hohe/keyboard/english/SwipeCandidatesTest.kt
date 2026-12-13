@@ -46,4 +46,18 @@ class SwipeCandidatesTest {
         val results = dict.swipeCandidates("tyuhgfdsae", 10)
         assertTrue("expected 'the' in $results", results.contains("the"))
     }
+
+    @Test
+    fun doubledLetterWordIsFoundFromSingleKeyEntry() {
+        // A swipe over "hello" records h, e, l, o once each; the doubled l must still decode.
+        val results = dict.swipeCandidates("helo", 10)
+        assertTrue("expected 'hello' in $results", results.contains("hello"))
+    }
+
+    @Test
+    fun longerWordOutranksShortFrequentPrefix() {
+        val results = dict.swipeCandidates("tyuhgfdsae", 10)
+        assertTrue(results.isNotEmpty())
+        assertTrue("first result ${results.first()} should be at least 3 letters", results.first().length >= 3)
+    }
 }
