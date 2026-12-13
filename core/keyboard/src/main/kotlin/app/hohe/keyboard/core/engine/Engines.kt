@@ -113,6 +113,12 @@ interface EnglishEngine {
         user: UserDataSnapshot,
         max: Int,
     ): List<Candidate>
+
+    /** Words a swipe gesture over [path] (lowercase letters crossed, in order) could mean. */
+    fun swipe(
+        path: String,
+        max: Int = 1,
+    ): List<String> = emptyList()
 }
 
 /** Emoji for a typed word (REQ-062). Exact keyword match, offline. */

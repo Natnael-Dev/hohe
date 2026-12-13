@@ -39,6 +39,19 @@ class HoheEnglishEngine(
         return SuggestionResult(req.id, req.input, candidates, (System.nanoTime() - start) / 1000)
     }
 
+    override fun swipe(
+        path: String,
+        max: Int,
+    ): List<String> {
+        val d = dict ?: return emptyList()
+        return try {
+            d.swipeCandidates(path.lowercase(), max)
+        } catch (e: IndexOutOfBoundsException) {
+            // Same guard as suggest: a corrupt mapped buffer must never crash the keyboard.
+            emptyList()
+        }
+    }
+
     override fun nextWords(
         contextBefore: String,
         user: UserDataSnapshot,

@@ -87,7 +87,56 @@ class EnglishDictionary private constructor(
         return -1
     }
 
+    /**
+     * Words a swipe could have traced. [path] is the lowercase letters the finger crossed, in
+     * order, with consecutive repeats removed. A word qualifies when its first letter is the
+     * path's first letter, and its letters occur in the path in order (a subsequence). Results
+     * are ranked by frequency times length, so longer matches of common words come first.
+     * The walk is capped at [MAX_SWIPE_VISITS] trie nodes because it runs on the input thread.
+     */
+    fun swipeCandidates(
+        path: String,
+        max: Int,
+    ): List<String> {
+        if (path.length < 2 || max <= 0) return emptyList()
+        val found = ArrayList<Pair<String, Int>>()
+        val word = StringBuilder()
+        var visits = 0
+
+        fun walk(
+            node: Int,
+            from: Int,
+        ) {
+            if (++visits > MAX_SWIPE_VISITS) return
+            if (word.length >= 2 && freq(node) > 0) {
+                found.add(word.toString() to freq(node) * word.length)
+            }
+            if (word.length >= path.length) return
+            val first = firstChild(node)
+            for (i in 0 until childCount(node)) {
+                val c = first + i
+                // Capitalised entries fold to the same letter; skip them so results are exact lowercase words.
+                if (upperTable[charIdx(c)]) continue
+                val ch = foldTable[charIdx(c)]
+                if (ch !in 'a'..'z') continue
+                val at = if (word.isEmpty()) (if (path[0] == ch) 0 else -1) else path.indexOf(ch, from)
+                if (at < 0) continue
+                word.append(ch)
+                walk(c, at + 1)
+                word.setLength(word.length - 1)
+            }
+        }
+
+        walk(ROOT, 0)
+        return found
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .distinct()
+            .take(max)
+    }
+
     companion object {
+        const val MAX_SWIPE_VISITS: Int = 60_000
         const val MAGIC: Int = 0x48454E44 // "HEND"
         const val FORMAT_VERSION: Int = 1
         const val NODE_SIZE: Int = 7
