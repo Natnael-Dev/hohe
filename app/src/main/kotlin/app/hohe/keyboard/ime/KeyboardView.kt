@@ -201,22 +201,24 @@ class KeyboardView(
     ) {
         val key = rk.key
         val r = rk.drawRect
+        // Letter and digit keys get the rounder shape; function keys keep the base radius.
+        val radius = if (key.style == KeyStyle.LETTER) LETTER_CORNER_DP * density else corner
         val isPressed = pressed === rk
         rect.set(r.left, r.top, r.right, r.bottom)
         if (isPressed && key.style == KeyStyle.LETTER) rect.inset(r.width * 0.015f, r.height * 0.015f)
         if (settings.keyBorders && theme.keyShadow != null) {
             fill.color = theme.keyShadow!!
             rect.offset(0f, density)
-            canvas.drawRoundRect(rect, corner, corner, fill)
+            canvas.drawRoundRect(rect, radius, radius, fill)
             rect.offset(0f, -density)
         }
         fill.color = keyFill(key, s, isPressed)
-        canvas.drawRoundRect(rect, corner, corner, fill)
+        canvas.drawRoundRect(rect, radius, radius, fill)
         theme.outline?.let {
             fill.style = Paint.Style.STROKE
             fill.strokeWidth = 1.5f * density
             fill.color = it
-            canvas.drawRoundRect(rect, corner, corner, fill)
+            canvas.drawRoundRect(rect, radius, radius, fill)
             fill.style = Paint.Style.FILL
         }
         drawContent(canvas, rk, s)
@@ -627,5 +629,6 @@ class KeyboardView(
         const val SLIDE_STEP_DP = 12f
         const val DELETE_WORD_DP = 28f
         const val KEYBOARD_FALLBACK_DP = 240f
+        const val LETTER_CORNER_DP = 12f
     }
 }
