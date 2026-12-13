@@ -32,7 +32,7 @@ object GiphyClient {
     ): List<Hit> {
         val url =
             "$SEARCH?api_key=${enc(apiKey)}&q=${enc(query)}&limit=$limit&rating=g&lang=en"
-        val body = get(url).toString(Charsets.UTF_8)
+        val body = String(get(url).toByteArray(), Charsets.UTF_8)
         return parse(body)
     }
 
