@@ -51,6 +51,9 @@ interface KeyActionListener {
     fun onSpaceSlide(steps: Int)
 
     fun onDeleteWords(words: Int)
+
+    /** A swipe typed over the English letters; [path] is the lowercase letters crossed. */
+    fun onSwipe(path: String)
 }
 
 /**
@@ -76,7 +79,7 @@ class KeyboardView(
     private val rect = RectF()
 
     // ---- touch tracking ----
-    internal enum class Mode { NONE, KEY, MORE_KEYS, SPACE_SLIDE, DELETE_SWIPE, REPEAT, CONSUMED }
+    internal enum class Mode { NONE, KEY, MORE_KEYS, SPACE_SLIDE, DELETE_SWIPE, REPEAT, CONSUMED, SWIPE }
 
     /** What a second finger landing does to the finger already down. */
     internal enum class PointerHandoff {
@@ -101,6 +104,8 @@ class KeyboardView(
         var lastX: Float = downX,
         var lastY: Float = downY,
         var panelMoved: Boolean = false,
+        /** Lowercase letters crossed by this touch, in order; the swipe word is decoded from it. */
+        val trail: StringBuilder = StringBuilder(),
     )
 
     private var active: Pointer? = null
@@ -426,6 +431,7 @@ class KeyboardView(
     ) {
         val rk = keyAt(x, y) ?: return
         val p = Pointer(id, rk, x, y)
+        letterOf(rk)?.let { p.trail.append(it) }
         active = p
         press(rk)
         val code = rk.key.code
@@ -497,9 +503,24 @@ class KeyboardView(
                     if (now != null && now !== p.key && now.key.style == KeyStyle.LETTER) {
                         handler.removeCallbacks(longPress)
                         p.key = now
+                        letterOf(now)?.let { p.trail.append(it) }
                         press(now)
                         if (now.key.moreKeys.isNotEmpty()) handler.postDelayed(longPress, settings.longPressDelayMs.toLong())
+                        // Crossing several letters in one touch is a swipe, not a tap.
+                        if (p.trail.length >= SWIPE_MIN_LETTERS && state?.amharicActive != true) {
+                            handler.removeCallbacks(longPress)
+                            p.mode = Mode.SWIPE
+                            overlay.hidePreview()
+                        }
                     }
+                }
+            }
+            Mode.SWIPE -> {
+                val now = keyAt(x, y)
+                if (now != null && now !== p.key && now.key.style == KeyStyle.LETTER) {
+                    p.key = now
+                    letterOf(now)?.let { p.trail.append(it) }
+                    press(now)
                 }
             }
             else -> Unit
@@ -526,6 +547,7 @@ class KeyboardView(
             }
             Mode.MORE_KEYS -> overlay.selectedMoreKey()?.let { commitMoreKey(it) }
             Mode.DELETE_SWIPE -> listener?.onDeleteWords(p.deleteWords)
+            Mode.SWIPE -> listener?.onSwipe(p.trail.toString())
             Mode.REPEAT, Mode.SPACE_SLIDE, Mode.CONSUMED, Mode.NONE -> Unit
         }
         if (code == KeyCodes.SHIFT && p.mode != Mode.KEY) listener?.onShiftUp()
@@ -621,7 +643,21 @@ class KeyboardView(
         /** Keys typed while shift is held (chording): letters only, as before two-thumb handoff. */
         internal fun chordsWithShift(style: KeyStyle): Boolean = style == KeyStyle.LETTER
 
-        private val COMMITTABLE = setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE)
+        private val COMMITTABLE = setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE, Mode.SWIPE)
+
+        /** Letters a touch must cross before it counts as a swipe rather than a tap. */
+        internal const val SWIPE_MIN_LETTERS = 3
+
+        /** The lowercase ASCII letter a key types, or null for any other key. */
+        internal fun letterOf(rk: ResolvedKey): Char? {
+            val c = rk.key.code
+            if (rk.key.style != KeyStyle.LETTER) return null
+            return when (c) {
+                in 'a'.code..'z'.code -> c.toChar()
+                in 'A'.code..'Z'.code -> (c + 32).toChar()
+                else -> null
+            }
+        }
 
         const val REPEAT_START_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L

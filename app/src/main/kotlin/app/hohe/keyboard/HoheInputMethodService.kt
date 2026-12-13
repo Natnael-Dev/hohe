@@ -553,6 +553,8 @@ class HoheInputMethodService :
 
     override fun onDeleteWords(words: Int) = controller.onDeleteWords(words)
 
+    override fun onSwipe(path: String) = controller.onSwipe(path)
+
     // ---- StripListener ----
 
     override fun onSuggestion(item: StripItem) {

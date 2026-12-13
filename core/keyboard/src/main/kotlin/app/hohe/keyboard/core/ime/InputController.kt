@@ -245,6 +245,18 @@ class InputController(
         publish()
     }
 
+    /** A swipe over the English letters: commits the best matching word followed by a space. */
+    fun onSwipe(path: String) {
+        if (amharicActive || path.length < 2) return
+        val word = safely { engines.english?.swipe(path, 1)?.firstOrNull() } ?: return
+        commitComposing(Trigger.SEPARATOR)
+        editor.commitText("$word ")
+        recordEnglish(word)
+        weakSpace = false
+        afterCommit(nextWords = false)
+        publish()
+    }
+
     fun onSuggestionPicked(item: StripItem) {
         val latin = composing.toString()
         // Ignore taps on an item that is no longer on the bar (a newer result replaced it).
