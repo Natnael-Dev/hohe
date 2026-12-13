@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Amharic translations are not written yet; see PARITY-PLAN.md. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="gif_search_hint">Search GIFs</string>
+    <string name="gif_no_key">GIF search is off: add GIPHY_API_KEY to local.properties and rebuild.</string>
+    <string name="gif_consent">GIF search sends the words you type in the GIF box to GIPHY (giphy.com). Nothing else is sent for it. Turn it on?</string>
+    <string name="gif_turn_on">Turn on GIF search</string>
+    <string name="gif_no_results">No GIFs found</string>
+    <string name="gif_failed">GIF search failed. Check your connection and try again.</string>
+    <string name="gif_unsupported">This app does not accept GIFs.</string>
+</resources>

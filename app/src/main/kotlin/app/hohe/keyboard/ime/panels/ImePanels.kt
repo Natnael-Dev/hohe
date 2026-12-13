@@ -72,6 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class PanelCallbacks(
     val onText: (String, Boolean) -> Unit,
@@ -82,6 +83,8 @@ class PanelCallbacks(
     val onVoice: () -> Unit,
     val onOpenApp: (String) -> Unit,
     val onClipboardEnabled: (Boolean) -> Unit,
+    /** A GIF saved under the app cache, ready to share with the text field. */
+    val onGif: (File) -> Unit,
 )
 
 private fun Int.c() = Color(this)
@@ -169,10 +172,15 @@ private fun EmojiPanel(
     val names = remember(data) { data?.entries.orEmpty().associate { it.emoji to it.nameEn } }
     var query by remember { mutableStateOf("") }
     val searchTab = EmojiCategory(SEARCH_TAB, "🔍", emptyList())
-    val tabs = listOf(searchTab, EmojiCategory("recent", "🕘", recents)) + data?.categories.orEmpty()
+    // The GIF tab goes last so the search, recents and category indices below stay as they are.
+    val tabs =
+        listOf(searchTab, EmojiCategory("recent", "🕘", recents)) +
+            data?.categories.orEmpty() +
+            EmojiCategory(GIF_TAB, "GIF", emptyList())
     // Index 0 is search, 1 is recents, categories start at 2. Open on recents when there are some.
     var selected by remember { mutableIntStateOf(if (recents.isEmpty()) 2 else 1) }
     val onSearch = tabs.getOrNull(selected)?.id == SEARCH_TAB
+    val onGif = tabs.getOrNull(selected)?.id == GIF_TAB
     Column(Modifier.fillMaxSize()) {
         LazyRow(Modifier.fillMaxWidth().height(48.dp)) {
             itemsIndexed(tabs) { i, cat ->
@@ -196,7 +204,9 @@ private fun EmojiPanel(
                 }
             }
         }
-        if (onSearch) {
+        if (onGif) {
+            Box(Modifier.weight(1f).fillMaxWidth()) { GifTab(theme, cb) }
+        } else if (onSearch) {
             Text(
                 if (query.isEmpty()) stringResource(R.string.emoji_search_hint) else query,
                 color = theme.text.c(),
@@ -225,7 +235,9 @@ private fun EmojiPanel(
                 onSearch -> R.string.emoji_search_hint
                 else -> R.string.emoji_no_recents
             }
-        if (list.isEmpty()) {
+        if (onGif) {
+            // The GIF tab drew itself above.
+        } else if (list.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (emptyText != null) {
                     Text(stringResource(emptyText), color = theme.hint.c(), fontSize = 14.sp)
@@ -249,6 +261,7 @@ private fun EmojiPanel(
 }
 
 private const val SEARCH_TAB = "search"
+private const val GIF_TAB = "gif"
 
 private class EmojiPanelData(
     val categories: List<EmojiCategory>,
@@ -257,7 +270,7 @@ private class EmojiPanelData(
 
 /** Letter keys for the emoji search, typed in-panel because the app field never gets our keys. */
 @Composable
-private fun EmojiSearchKeys(
+internal fun EmojiSearchKeys(
     theme: KeyboardTheme,
     onKey: (String) -> Unit,
 ) {

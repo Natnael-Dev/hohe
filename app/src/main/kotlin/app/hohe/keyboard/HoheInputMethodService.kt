@@ -1,6 +1,7 @@
 package app.hohe.keyboard
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
@@ -13,8 +14,13 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.FileProvider
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -338,7 +344,32 @@ class HoheInputMethodService :
             },
             onOpenApp = { section -> openApp(section) },
             onClipboardEnabled = { on -> scope.launch { settingsStore.update { it.copy(clipboardEnabled = on) } } },
+            onGif = { file -> commitGif(file) },
         )
+
+    /**
+     * Shares a saved GIF with the field via commitContent. Editors that do not accept image/gif
+     * get a short message instead of a silent drop.
+     */
+    private fun commitGif(file: java.io.File) {
+        val ic = currentInputConnection ?: return
+        val info = currentInputEditorInfo ?: return
+        controller.closePanel()
+        val accepted = EditorInfoCompat.getContentMimeTypes(info).any { ClipDescription.compareMimeTypes("image/gif", it) }
+        if (!accepted) {
+            Toast.makeText(this, R.string.gif_unsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.gifs", file)
+        val content = InputContentInfoCompat(uri, ClipDescription("GIF", arrayOf("image/gif")), null)
+        InputConnectionCompat.commitContent(
+            ic,
+            info,
+            content,
+            InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+            null,
+        )
+    }
 
     /** Emoji history is personal data: never recorded or shown in private fields (REQ-017). */
     private fun recordEmoji(emoji: String) {
