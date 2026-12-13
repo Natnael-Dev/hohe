@@ -67,6 +67,8 @@ data class KeyboardSettings(
     val handwritingSpeed: HandwritingSpeed = HandwritingSpeed.NORMAL,
     val spaceCursorControl: Boolean = true,
     val swipeToDelete: Boolean = true,
+    /** Gliding across English letters types a word. */
+    val swipeTyping: Boolean = true,
     // Accessibility
     val highContrast: Boolean = false,
     val highContrastTheme: ThemeId = ThemeId.HC_YELLOW,

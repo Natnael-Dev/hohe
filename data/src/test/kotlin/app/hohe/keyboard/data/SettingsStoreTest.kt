@@ -370,6 +370,7 @@ class SettingsStoreTest {
                 handwritingSpeed = HandwritingSpeed.FAST,
                 spaceCursorControl = false,
                 swipeToDelete = false,
+                swipeTyping = false,
                 highContrast = true,
                 highContrastTheme = ThemeId.HC_WHITE,
                 theme = ThemeId.BUNA,

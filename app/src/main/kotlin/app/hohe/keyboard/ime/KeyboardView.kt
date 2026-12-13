@@ -507,7 +507,7 @@ class KeyboardView(
                         press(now)
                         if (now.key.moreKeys.isNotEmpty()) handler.postDelayed(longPress, settings.longPressDelayMs.toLong())
                         // Crossing several letters in one touch is a swipe, not a tap.
-                        if (p.trail.length >= SWIPE_MIN_LETTERS && state?.amharicActive != true) {
+                        if (settings.swipeTyping && p.trail.length >= SWIPE_MIN_LETTERS && state?.amharicActive != true) {
                             handler.removeCallbacks(longPress)
                             p.mode = Mode.SWIPE
                             overlay.hidePreview()

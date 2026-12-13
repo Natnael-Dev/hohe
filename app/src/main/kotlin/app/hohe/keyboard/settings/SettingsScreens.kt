@@ -249,6 +249,12 @@ object SettingsTable {
                         { it.swipeToDelete },
                         { s, v -> s.copy(swipeToDelete = v) },
                     ),
+                    SettingDef.Toggle(
+                        R.string.set_swipe_typing,
+                        R.string.set_swipe_typing_sub,
+                        { it.swipeTyping },
+                        { s, v -> s.copy(swipeTyping = v) },
+                    ),
                 )
             SettingSection.ACCESSIBILITY ->
                 listOf(

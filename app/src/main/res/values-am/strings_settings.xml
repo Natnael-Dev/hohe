@@ -84,6 +84,8 @@
     <string name="set_space_cursor_sub">ጠቋሚውን ለማንቀሳቀስ በክፍተት ቁልፍ ላይ ያንሸራትቱ</string>
     <string name="set_swipe_delete">በማንሸራተት አጥፋ</string>
     <string name="set_swipe_delete_sub">ቃላትን ለማጥፋት ከማጥፊያው ወደ ግራ ያንሸራትቱ</string>
+    <string name="set_swipe_typing">በማንሸራተት መጻፍ</string>
+    <string name="set_swipe_typing_sub">ቃል ለመጻፍ በእንግሊዝኛ ፊደሎች ላይ ያንሸራትቱ</string>
     <string name="set_high_contrast">ከፍተኛ ንፅፅር ሁነታ</string>
     <string name="set_high_contrast_sub">በጥቁር ላይ ደማቅ ጠርዝ ያላቸው ቁልፎች</string>
     <string name="set_high_contrast_theme">የከፍተኛ ንፅፅር ቀለሞች</string>

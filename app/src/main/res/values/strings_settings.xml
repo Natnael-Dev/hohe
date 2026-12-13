@@ -84,6 +84,8 @@
     <string name="set_space_cursor_sub">Slide on the space bar to move the cursor</string>
     <string name="set_swipe_delete">Swipe to delete</string>
     <string name="set_swipe_delete_sub">Swipe left from backspace to delete words</string>
+    <string name="set_swipe_typing">Swipe typing</string>
+    <string name="set_swipe_typing_sub">Glide across English letters to type a word</string>
     <string name="set_high_contrast">High contrast mode</string>
     <string name="set_high_contrast_sub">Bright outlined keys on black</string>
     <string name="set_high_contrast_theme">High contrast colours</string>

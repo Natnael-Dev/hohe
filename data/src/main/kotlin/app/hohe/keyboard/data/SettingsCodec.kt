@@ -38,6 +38,7 @@ internal object SettingsCodec {
     private val HANDWRITING_SPEED = stringPreferencesKey("handwriting_speed_name")
     private val SPACE_CURSOR = booleanPreferencesKey("pref_space_track_pad")
     private val SWIPE_DELETE = booleanPreferencesKey("pref_delete_swipe")
+    private val SWIPE_TYPING = booleanPreferencesKey("pref_swipe_typing")
     private val HIGH_CONTRAST = booleanPreferencesKey("high_contrast_mode")
     private val HIGH_CONTRAST_THEME = stringPreferencesKey("high_contrast_theme")
     private val THEME = stringPreferencesKey("theme_selected")
@@ -105,6 +106,7 @@ internal object SettingsCodec {
             HANDWRITING_SPEED,
             SPACE_CURSOR,
             SWIPE_DELETE,
+            SWIPE_TYPING,
             HIGH_CONTRAST,
             HIGH_CONTRAST_THEME,
             THEME,
@@ -141,6 +143,7 @@ internal object SettingsCodec {
             handwritingSpeed = enumOr(p[HANDWRITING_SPEED], d.handwritingSpeed),
             spaceCursorControl = p[SPACE_CURSOR] ?: d.spaceCursorControl,
             swipeToDelete = p[SWIPE_DELETE] ?: d.swipeToDelete,
+            swipeTyping = p[SWIPE_TYPING] ?: d.swipeTyping,
             highContrast = p[HIGH_CONTRAST] ?: d.highContrast,
             highContrastTheme = enumOr(p[HIGH_CONTRAST_THEME], d.highContrastTheme),
             theme = enumOr(p[THEME], d.theme),
@@ -179,6 +182,7 @@ internal object SettingsCodec {
         p[HANDWRITING_SPEED] = s.handwritingSpeed.name
         p[SPACE_CURSOR] = s.spaceCursorControl
         p[SWIPE_DELETE] = s.swipeToDelete
+        p[SWIPE_TYPING] = s.swipeTyping
         p[HIGH_CONTRAST] = s.highContrast
         p[HIGH_CONTRAST_THEME] = s.highContrastTheme.name
         p[THEME] = s.theme.name
