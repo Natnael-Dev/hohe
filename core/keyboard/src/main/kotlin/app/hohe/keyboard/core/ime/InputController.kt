@@ -6,6 +6,7 @@ import app.hohe.keyboard.core.engine.EnglishEngine
 import app.hohe.keyboard.core.engine.ProximityInfo
 import app.hohe.keyboard.core.engine.Source
 import app.hohe.keyboard.core.engine.SuggestRequest
+import app.hohe.keyboard.core.engine.SwipeTrace
 import app.hohe.keyboard.core.engine.UserDataPort
 import app.hohe.keyboard.core.engine.UserDataSnapshot
 import app.hohe.keyboard.core.field.EnterAction
@@ -245,13 +246,18 @@ class InputController(
         publish()
     }
 
-    /** A swipe over the English letters: commits the best matching word followed by a space. */
-    fun onSwipe(path: String) {
-        if (amharicActive || path.length < 2) return
-        val word = safely { engines.english?.swipe(path, 1)?.firstOrNull() } ?: return
+    /**
+     * A swipe over the English letters: commits the best matching word followed by a space,
+     * capitalised when shift or auto-caps is on (so h then i at the start of a field gives "Hi").
+     */
+    fun onSwipe(trace: SwipeTrace) {
+        if (amharicActive) return
+        val word = safely { engines.english?.swipe(trace, 1)?.firstOrNull() } ?: return
+        val shown = if (shift.isUppercase) word.replaceFirstChar { it.uppercaseChar() } else word
         commitComposing(Trigger.SEPARATOR)
-        editor.commitText("$word ")
+        editor.commitText("$shown ")
         recordEnglish(word)
+        shift.letterTyped()
         weakSpace = false
         afterCommit(nextWords = false)
         publish()

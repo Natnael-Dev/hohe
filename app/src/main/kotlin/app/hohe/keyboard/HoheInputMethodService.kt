@@ -32,6 +32,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.hohe.keyboard.core.clipboard.ClipAction
 import app.hohe.keyboard.core.clipboard.ClipCapture
 import app.hohe.keyboard.core.clipboard.ClipSnapshot
+import app.hohe.keyboard.core.engine.SwipeTrace
 import app.hohe.keyboard.core.field.FieldPolicy
 import app.hohe.keyboard.core.field.SuggestMode
 import app.hohe.keyboard.core.ime.ImeHost
@@ -584,7 +585,7 @@ class HoheInputMethodService :
 
     override fun onDeleteWords(words: Int) = controller.onDeleteWords(words)
 
-    override fun onSwipe(path: String) = controller.onSwipe(path)
+    override fun onSwipe(trace: SwipeTrace) = controller.onSwipe(trace)
 
     // ---- StripListener ----
 

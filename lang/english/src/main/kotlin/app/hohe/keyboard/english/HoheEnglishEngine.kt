@@ -5,6 +5,7 @@ import app.hohe.keyboard.core.engine.EnglishEngine
 import app.hohe.keyboard.core.engine.Source
 import app.hohe.keyboard.core.engine.SuggestRequest
 import app.hohe.keyboard.core.engine.SuggestionResult
+import app.hohe.keyboard.core.engine.SwipeTrace
 import app.hohe.keyboard.core.engine.UserDataSnapshot
 import app.hohe.keyboard.core.field.FieldClass
 import java.io.InputStream
@@ -40,12 +41,15 @@ class HoheEnglishEngine(
     }
 
     override fun swipe(
-        path: String,
+        trace: SwipeTrace,
         max: Int,
     ): List<String> {
         val d = dict ?: return emptyList()
         return try {
-            d.swipeCandidates(path.lowercase(), max)
+            val letters = SwipeRanker.letters(trace)
+            if (letters.length < 2) return emptyList()
+            val pool = d.swipeCandidates(letters, SWIPE_POOL)
+            SwipeRanker.rank(trace, pool, d::frequency, max)
         } catch (e: IndexOutOfBoundsException) {
             // Same guard as suggest: a corrupt mapped buffer must never crash the keyboard.
             emptyList()
@@ -323,6 +327,9 @@ class HoheEnglishEngine(
 
     companion object {
         const val NO_DATA: String = "none"
+
+        /** Dictionary words a swipe considers before geometric ranking picks the best. */
+        const val SWIPE_POOL: Int = 200
 
         /** Edit-cost units: one full edit is [EDIT_COST]; each unit lowers the score by [ALPHA]. */
         private const val EDIT_COST = 10

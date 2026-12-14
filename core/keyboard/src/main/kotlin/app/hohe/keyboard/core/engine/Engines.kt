@@ -2,6 +2,20 @@ package app.hohe.keyboard.core.engine
 
 import app.hohe.keyboard.core.field.FieldClass
 
+/**
+ * One swipe gesture. [xs] and [ys] are the touch samples in pixels, in the order they happened.
+ * [centers] holds each letter key's centre in the same pixel space, and [keyWidth] is one key's
+ * width in pixels, the unit used to compare shapes across screen sizes.
+ */
+class SwipeTrace(
+    val xs: FloatArray,
+    val ys: FloatArray,
+    val centers: Map<Char, Pair<Float, Float>>,
+    val keyWidth: Float,
+) {
+    val size: Int get() = xs.size
+}
+
 /** Where a suggestion candidate came from. Drives styling and learning. */
 enum class Source { USER_WORD, USER_PICK, DICTIONARY, FALLBACK_TRANSLIT, TYPED, NEXT_WORD, EMOJI }
 
@@ -114,9 +128,9 @@ interface EnglishEngine {
         max: Int,
     ): List<Candidate>
 
-    /** Words a swipe gesture over [path] (lowercase letters crossed, in order) could mean. */
+    /** Words a swipe gesture could mean, best first. Only real dictionary words are returned. */
     fun swipe(
-        path: String,
+        trace: SwipeTrace,
         max: Int = 1,
     ): List<String> = emptyList()
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
@@ -12,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
+import app.hohe.keyboard.core.engine.SwipeTrace
 import app.hohe.keyboard.core.field.EnterAction
 import app.hohe.keyboard.core.ime.KeyboardUiState
 import app.hohe.keyboard.core.input.ShiftState
@@ -52,8 +54,8 @@ interface KeyActionListener {
 
     fun onDeleteWords(words: Int)
 
-    /** A swipe typed over the English letters; [path] is the lowercase letters crossed. */
-    fun onSwipe(path: String)
+    /** A swipe typed over the English letters, with the finger's samples and the key centres. */
+    fun onSwipe(trace: SwipeTrace)
 }
 
 /**
@@ -104,13 +106,27 @@ class KeyboardView(
         var lastX: Float = downX,
         var lastY: Float = downY,
         var panelMoved: Boolean = false,
-        /** Lowercase letters crossed by this touch, in order; the swipe word is decoded from it. */
-        val trail: StringBuilder = StringBuilder(),
+        /** Every touch sample since the finger went down, in pixels; the swipe trace and the trail. */
+        val xs: MutableList<Float> = ArrayList(),
+        val ys: MutableList<Float> = ArrayList(),
+        /** Letter keys entered after the first one. */
+        var keysCrossed: Int = 0,
     )
 
     private var active: Pointer? = null
     private var pressed: ResolvedKey? = null
     private var shiftDownAt = 0L
+
+    /** The finished swipe's trail, kept on screen while it fades out. */
+    private var fadeXs = FloatArray(0)
+    private var fadeYs = FloatArray(0)
+    private var fadeStart = 0L
+    private val trailPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
 
     private val longPress = Runnable { onLongPress() }
     private val repeat =
@@ -181,6 +197,73 @@ class KeyboardView(
         canvas.drawColor(theme.background)
         val corner = 6f * density
         for (rk in kb.keys) drawKey(canvas, rk, s, corner)
+        drawSwipeTrail(canvas)
+    }
+
+    /** The live swipe follows the finger; a finished one fades out over [SWIPE_FADE_MS]. */
+    private fun drawSwipeTrail(canvas: Canvas) {
+        val live = active?.takeIf { it.mode == Mode.SWIPE && it.xs.size >= 2 }
+        if (live != null) {
+            drawTrail(canvas, live.xs.toFloatArray(), live.ys.toFloatArray(), 255)
+            return
+        }
+        if (fadeStart == 0L || fadeXs.size < 2) return
+        val t = (System.currentTimeMillis() - fadeStart).toFloat() / SWIPE_FADE_MS
+        if (t >= 1f) {
+            fadeStart = 0L
+            return
+        }
+        drawTrail(canvas, fadeXs, fadeYs, ((1f - t) * 255).toInt())
+        postInvalidateOnAnimation()
+    }
+
+    private fun drawTrail(
+        canvas: Canvas,
+        xs: FloatArray,
+        ys: FloatArray,
+        alpha: Int,
+    ) {
+        val path = Path()
+        path.moveTo(xs[0], ys[0])
+        // Quadratic segments through the midpoints keep the line smooth at fast, jerky turns.
+        for (i in 1 until xs.size - 1) {
+            path.quadTo(xs[i], ys[i], (xs[i] + xs[i + 1]) / 2f, (ys[i] + ys[i + 1]) / 2f)
+        }
+        path.lineTo(xs[xs.size - 1], ys[ys.size - 1])
+        trailPaint.color = (theme.accent and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+        trailPaint.strokeWidth = SWIPE_TRAIL_DP * density
+        canvas.drawPath(path, trailPaint)
+    }
+
+    /** True once the finger has crossed a second letter and travelled about a key width from where it went down. */
+    private fun isSwipeTravel(
+        p: Pointer,
+        x: Float,
+        y: Float,
+    ): Boolean {
+        if (p.keysCrossed < 1) return false
+        val unit = letterKeyWidth() ?: return false
+        return hypot(x - p.downX, y - p.downY) >= SWIPE_TRAVEL_KEYS * unit
+    }
+
+    private fun letterKeyWidth(): Float? =
+        resolved
+            ?.keys
+            ?.firstOrNull { letterOf(it) != null }
+            ?.drawRect
+            ?.width
+
+    /** The finished touch as a trace: samples plus every letter key's centre, all in pixels. */
+    private fun swipeTrace(p: Pointer): SwipeTrace? {
+        val kb = resolved ?: return null
+        val unit = letterKeyWidth() ?: return null
+        val centers =
+            kb.keys
+                .mapNotNull { rk ->
+                    val c = letterOf(rk) ?: return@mapNotNull null
+                    c to ((rk.drawRect.left + rk.drawRect.right) / 2f to (rk.drawRect.top + rk.drawRect.bottom) / 2f)
+                }.toMap()
+        return SwipeTrace(p.xs.toFloatArray(), p.ys.toFloatArray(), centers, unit)
     }
 
     private fun keyFill(
@@ -431,7 +514,8 @@ class KeyboardView(
     ) {
         val rk = keyAt(x, y) ?: return
         val p = Pointer(id, rk, x, y)
-        letterOf(rk)?.let { p.trail.append(it) }
+        p.xs += x
+        p.ys += y
         active = p
         press(rk)
         val code = rk.key.code
@@ -463,6 +547,11 @@ class KeyboardView(
         y: Float,
     ) {
         val dx = x - p.downX
+        if (p.xs.size < MAX_SWIPE_SAMPLES) {
+            p.xs += x
+            p.ys += y
+        }
+        if (p.mode == Mode.SWIPE) invalidate()
         if (p.mode == Mode.KEY) {
             p.lastX = x
             p.lastY = y
@@ -503,11 +592,11 @@ class KeyboardView(
                     if (now != null && now !== p.key && now.key.style == KeyStyle.LETTER) {
                         handler.removeCallbacks(longPress)
                         p.key = now
-                        letterOf(now)?.let { p.trail.append(it) }
+                        p.keysCrossed++
                         press(now)
                         if (now.key.moreKeys.isNotEmpty()) handler.postDelayed(longPress, settings.longPressDelayMs.toLong())
-                        // Crossing several letters in one touch is a swipe, not a tap.
-                        if (settings.swipeTyping && p.trail.length >= SWIPE_MIN_LETTERS && state?.amharicActive != true) {
+                        // Two letters and about a key width of travel make a swipe; a tap that slips onto a neighbour does not.
+                        if (settings.swipeTyping && isSwipeTravel(p, x, y) && state?.amharicActive != true) {
                             handler.removeCallbacks(longPress)
                             p.mode = Mode.SWIPE
                             overlay.hidePreview()
@@ -519,7 +608,7 @@ class KeyboardView(
                 val now = keyAt(x, y)
                 if (now != null && now !== p.key && now.key.style == KeyStyle.LETTER) {
                     p.key = now
-                    letterOf(now)?.let { p.trail.append(it) }
+                    p.keysCrossed++
                     press(now)
                 }
             }
@@ -547,7 +636,12 @@ class KeyboardView(
             }
             Mode.MORE_KEYS -> overlay.selectedMoreKey()?.let { commitMoreKey(it) }
             Mode.DELETE_SWIPE -> listener?.onDeleteWords(p.deleteWords)
-            Mode.SWIPE -> listener?.onSwipe(p.trail.toString())
+            Mode.SWIPE -> {
+                fadeXs = p.xs.toFloatArray()
+                fadeYs = p.ys.toFloatArray()
+                fadeStart = System.currentTimeMillis()
+                swipeTrace(p)?.let { listener?.onSwipe(it) }
+            }
             Mode.REPEAT, Mode.SPACE_SLIDE, Mode.CONSUMED, Mode.NONE -> Unit
         }
         if (code == KeyCodes.SHIFT && p.mode != Mode.KEY) listener?.onShiftUp()
@@ -645,8 +739,17 @@ class KeyboardView(
 
         private val COMMITTABLE = setOf(Mode.KEY, Mode.REPEAT, Mode.CONSUMED, Mode.NONE, Mode.SWIPE)
 
-        /** Letters a touch must cross before it counts as a swipe rather than a tap. */
-        internal const val SWIPE_MIN_LETTERS = 3
+        /** Travel, in key widths, a touch must make across a second letter before it counts as a swipe. */
+        internal const val SWIPE_TRAVEL_KEYS = 0.8f
+
+        /** Touch samples kept per swipe; enough for any realistic gesture. */
+        internal const val MAX_SWIPE_SAMPLES = 1000
+
+        /** Width of the trail that follows the finger, in dp. */
+        internal const val SWIPE_TRAIL_DP = 8f
+
+        /** How long a finished swipe's trail takes to fade out. */
+        internal const val SWIPE_FADE_MS = 350L
 
         /** The lowercase ASCII letter a key types, or null for any other key. */
         internal fun letterOf(rk: ResolvedKey): Char? {
