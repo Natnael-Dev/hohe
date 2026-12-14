@@ -89,9 +89,11 @@ class EnglishDictionary private constructor(
 
     /**
      * Words a swipe could have traced. [path] is the lowercase letters the finger crossed, in
-     * order, with consecutive repeats removed. A word qualifies when its first letter is the
-     * path's first letter, and its letters occur in the path in order (a subsequence). Results
-     * are ranked by frequency times length, so longer matches of common words come first.
+     * order, one entry per key change. A word qualifies when its first letter is the path's first
+     * letter and its letters occur in the path in order (a subsequence). A doubled letter may reuse
+     * the path letter just matched. Results are ranked by frequency times the square of the number
+     * of path letters the word uses, so words that cover the gesture beat short frequent prefixes
+     * ("hello" over "he"); a reused letter uses no new path letter, so "the" beats "thee".
      * The walk is capped at [MAX_SWIPE_VISITS] trie nodes because it runs on the input thread.
      */
     fun swipeCandidates(
@@ -106,11 +108,12 @@ class EnglishDictionary private constructor(
         fun walk(
             node: Int,
             from: Int,
+            repeats: Int,
         ) {
             if (++visits > MAX_SWIPE_VISITS) return
             if (word.length >= 2 && freq(node) > 0) {
-                // Longer words that cover more of the gesture outrank short frequent ones ("as" for a long path).
-                found.add(word.toString() to freq(node) * word.length * word.length)
+                val used = word.length - repeats
+                found.add(word.toString() to freq(node) * used * used)
             }
             val first = firstChild(node)
             for (i in 0 until childCount(node)) {
@@ -130,12 +133,12 @@ class EnglishDictionary private constructor(
                     }
                 if (at < 0) continue
                 word.append(ch)
-                walk(c, at + 1)
+                walk(c, at + 1, repeats + if (repeat) 1 else 0)
                 word.setLength(word.length - 1)
             }
         }
 
-        walk(ROOT, 0)
+        walk(ROOT, 0, 0)
         return found
             .sortedByDescending { it.second }
             .map { it.first }

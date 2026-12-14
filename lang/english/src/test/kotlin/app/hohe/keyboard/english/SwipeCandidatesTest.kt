@@ -48,10 +48,16 @@ class SwipeCandidatesTest {
     }
 
     @Test
+    fun exactMatchOutranksDoubledLookalike() {
+        // "thee" needs a reused e, "the" uses the path exactly; "the" must come first.
+        assertEquals("the", dict.swipeCandidates("the", 5).first())
+    }
+
+    @Test
     fun doubledLetterWordIsFoundFromSingleKeyEntry() {
         // A swipe over "hello" records h, e, l, o once each; the doubled l must still decode.
         val results = dict.swipeCandidates("helo", 10)
-        assertTrue("expected 'hello' in $results", results.contains("hello"))
+        assertEquals("hello", results.first())
     }
 
     @Test
